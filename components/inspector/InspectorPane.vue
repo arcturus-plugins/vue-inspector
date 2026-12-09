@@ -26,7 +26,7 @@ import {
 } from "@composables/useInspector";
 import { jsonStringify, shortFile } from "@lib/utils";
 
-type TabId = "overview" | "props" | "state" | "provide" | "events" | "dom";
+type TabId = "overview" | "props" | "state" | "attrs" | "provide" | "events" | "dom";
 type JsonTarget = { kind: "value"; section: string; path: Array<string | number> } | { kind: "section"; section: string };
 
 const tab = ref<TabId>("state");
@@ -37,10 +37,13 @@ const jsonTarget = ref<JsonTarget | null>(null);
 
 const tabs = computed(() => {
   const data = details.value;
+  const attrs = data?.sections.attrs.count ?? 0;
   return [
     { id: "overview" as TabId, label: "Overview", count: null as number | null },
     { id: "props" as TabId, label: "Props", count: data?.sections.props.count ?? null },
     { id: "state" as TabId, label: "State", count: data?.sections.state.count ?? null },
+    // Attrs only exist when the parent render passes something down.
+    ...(attrs ? [{ id: "attrs" as TabId, label: "Attrs", count: attrs as number | null }] : []),
     { id: "provide" as TabId, label: "Provide / Inject", count: data?.sections.provide.count ?? null },
     { id: "events" as TabId, label: "Events", count: eventsForComponent(selectedUid.value).length || null },
     { id: "dom" as TabId, label: "DOM", count: null },
@@ -52,6 +55,7 @@ const sectionData = computed(() => {
   if (!details.value) return null;
   if (tab.value === "props") return details.value.sections.props;
   if (tab.value === "state") return details.value.sections.state;
+  if (tab.value === "attrs") return details.value.sections.attrs;
   if (tab.value === "provide") return details.value.sections.provide;
   return null;
 });
@@ -178,6 +182,15 @@ async function togglePicker() {
           hint="Double-click a value to edit · computed and readonly values are locked"
           allow-remove
           allow-add
+          @commit="commit"
+          @json="openRowJson"
+        />
+        <ValueList
+          v-else-if="tab === 'attrs'"
+          :section="sectionData"
+          section-key="attrs"
+          empty-text="No attributes passed"
+          :hint="sectionData?.note || 'Attributes are read-only here.'"
           @commit="commit"
           @json="openRowJson"
         />

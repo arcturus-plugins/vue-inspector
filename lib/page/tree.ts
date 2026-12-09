@@ -182,26 +182,94 @@ export function ensureUid(inst: any, app: AppEntry | null): number {
   return uid;
 }
 
-/** Records component emits without touching the return value of the original emitter. */
+/**
+ * Records component emits without touching the return value of the original
+ * emitter.
+ *
+ * `instance.emit` is what `$emit` and `useTemplateRef`-style calls reach, but a
+ * production build captures `emit` into the setup context the moment `setup()`
+ * runs — after our injection — so `defineEmits()` calls would sail past a pure
+ * `instance.emit` patch. Listener props (`onXxx`) live on the child's vnode and
+ * are looked up by Vue at call time, so wrapping those catches every emit path.
+ * The two together would log each event twice, hence the per-call token that
+ * lets the listener wrapper skip an event the emitter patch already recorded.
+ */
 function patchEmit(inst: any, uid: number) {
-  if (inst.__vi_emit_patched || typeof inst.emit !== "function") return;
-  inst.__vi_emit_patched = true;
-  const original = inst.emit;
-  inst.emit = function (this: any, event: string, ...args: any[]) {
+  if (!inst.__vi_emit_patched && typeof inst.emit === "function") {
+    inst.__vi_emit_patched = true;
+    const original = inst.emit;
+    inst.emit = function (this: any, event: string, ...args: any[]) {
+      try {
+        recordEmit(inst, uid, String(event), args);
+        inst.__vi_emit_token = String(event);
+      } catch {
+        /* never break the app because of inspection */
+      }
+      try {
+        return original.apply(this, arguments as any);
+      } finally {
+        inst.__vi_emit_token = null;
+      }
+    };
+  }
+  wrapListeners(inst, uid);
+}
+
+function recordEmit(inst: any, uid: number, event: string, args: unknown[]) {
+  try {
+    const app = appByInstance.get(inst);
+    queueEmit({
+      appId: app?.id || "",
+      uid,
+      name: nameOf(inst.type),
+      event,
+      args: args.slice(0, 4).map((arg) => toSerializable(arg)),
+    });
+  } catch {
+    /* serialising a payload must never break the page */
+  }
+}
+
+const LISTENER = /^on[^a-z]/;
+
+/** `onUpdate:modelValue` → `update:modelValue`, `onClick` → `click`. */
+function eventOfListener(key: string): string {
+  const raw = key.slice(2);
+  return raw ? raw[0]!.toLowerCase() + raw.slice(1) : raw;
+}
+
+function wrapListeners(inst: any, uid: number) {
+  const props = inst?.vnode?.props;
+  if (!props || typeof props !== "object") return;
+  let keys: string[] = [];
+  try {
+    keys = Object.keys(props);
+  } catch {
+    return;
+  }
+  for (const key of keys) {
+    // onVnodeMounted / onVnodeUnmounted are vnode hooks, not component events.
+    if (!LISTENER.test(key) || key.startsWith("onVnode")) continue;
+    let handler: any;
     try {
-      const app = appByInstance.get(inst);
-      queueEmit({
-        appId: app?.id || "",
-        uid,
-        name: nameOf(inst.type),
-        event: String(event),
-        args: args.slice(0, 4).map((arg) => toSerializable(arg)),
-      });
+      handler = (props as any)[key];
     } catch {
-      /* never break the app because of inspection */
+      continue;
     }
-    return original.apply(this, arguments as any);
-  };
+    if (typeof handler !== "function" || (handler as any).__vi_wrapped) continue;
+    const event = eventOfListener(key);
+    const wrapped = function (this: any, ...args: any[]) {
+      // The instance-level patch already logged this emit for this exact call.
+      if (inst.__vi_emit_token !== event) recordEmit(inst, uid, event, args);
+      return handler.apply(this, args);
+    };
+    (wrapped as any).__vi_wrapped = true;
+    try {
+      (props as any)[key] = wrapped;
+    } catch {
+      /* a frozen vnode just keeps its original listener */
+    }
+  }
 }
 
 function classifyApp(inst: any, app: AppEntry | null) {

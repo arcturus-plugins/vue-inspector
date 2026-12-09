@@ -81,6 +81,7 @@ export interface ComponentDetails {
   sections: {
     props: SectionData;
     state: SectionData;
+    attrs: SectionData;
     provide: SectionData;
   };
   emits: string[];

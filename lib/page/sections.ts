@@ -111,6 +111,19 @@ function readProps(inst: any): SectionData {
   }
 }
 
+/**
+ * Attributes the parent render passed down but the component never declared as
+ * props: `class`, `style`, `id`, `data-*`, plus inline listeners. Vue keeps them
+ * on `inst.attrs`, so the panel can show them the way the official devtools does.
+ */
+function attrsSection(inst: any): SectionData {
+  const attrs = inst?.attrs;
+  if (!attrs) return { entries: [], count: 0 };
+  const section = buildSection(attrs, "attr", false);
+  if (!section.count) return section;
+  return { ...section, note: "Attributes are passed in by the parent render — read-only here." };
+}
+
 function buildSection(record: Record<string, unknown> | null | undefined, source: string, editable: boolean, filter?: (key: string) => boolean): SectionData {
   const entries: ValueEntry[] = [];
   let keys: string[] = [];
@@ -350,6 +363,7 @@ export function getDetails(appId: string, uid: number): ComponentDetails | null 
     sections: {
       props,
       state: { entries: stateEntries, count: stateEntries.length, note: stateEntries.some((e) => e.kind === "function") ? "Functions are listed but not editable." : undefined },
+      attrs: attrsSection(inst),
       provide: provideSection(inst),
     },
     emits,
@@ -362,6 +376,7 @@ export function getDetails(appId: string, uid: number): ComponentDetails | null 
 
 function resolveRoot(inst: any, section: string, path: Array<string | number>): any {
   if (section === "props") return inst.props;
+  if (section === "attrs") return inst.attrs;
   if (section === "provide") return inst.provides;
   if (section === "state") {
     const first = path[0];
@@ -428,6 +443,7 @@ export function setComponentValue(params: {
 }) {
   const inst = instanceByUid(params.uid);
   if (!inst) throw new Error("Component is no longer mounted");
+  if (params.section === "attrs") throw new Error("Attributes belong to the parent render — edit the parent instead");
   const root = resolveRoot(inst, params.section, params.path);
   const label = params.path.join(".");
   const before = readPath(root, params.path);

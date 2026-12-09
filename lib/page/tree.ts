@@ -376,11 +376,44 @@ export function vueVersion(): string {
   return hook?.Vue?.version || "";
 }
 
-export function apiModeOf(entry: AppEntry): "composition" | "options" | "unknown" {
+/**
+ * API style of an app. The root component alone is a poor sample (many apps
+ * mount a bare render-function shell), so walk a handful of instances and count
+ * what they actually use.
+ */
+export function apiModeOf(entry: AppEntry): "composition" | "options" | "mixed" | "unknown" {
   const root = entry.root;
   if (!root) return "unknown";
-  if (root.setupState && Object.keys(root.setupState).length) return "composition";
-  if (root.data && Object.keys(root.data).length) return "options";
+  let composition = 0;
+  let options = 0;
+  const seen = new Set<object>();
+  const queue: any[] = [root];
+  let head = 0;
+  while (head < queue.length && seen.size < 80) {
+    const inst = queue[head++];
+    if (!inst || typeof inst !== "object" || seen.has(inst)) continue;
+    seen.add(inst);
+    const type = inst.type || {};
+    const hasSetupState = !!inst.setupState && Object.keys(inst.setupState).length > 0;
+    const hasData = !!inst.data && Object.keys(inst.data).length > 0;
+    // Compiled SFCs often expose `setup` without any returned bindings, so the
+    // options object itself is the better signal there.
+    if (hasSetupState || typeof type.setup === "function") composition += 1;
+    else if (hasData || type.data || type.methods || type.created) options += 1;
+    const vnode = inst.subTree;
+    const children = Array.isArray(vnode?.children)
+      ? vnode.children
+      : Array.isArray(vnode?.children?.children)
+        ? vnode.children.children
+        : [];
+    for (const child of children) if (child?.component) queue.push(child.component);
+    if (vnode?.component) queue.push(vnode.component);
+    if (vnode?.dynamicChildren) for (const child of vnode.dynamicChildren) if (child?.component) queue.push(child.component);
+  }
+  if (composition && options) return "mixed";
+  if (composition) return "composition";
+  if (options) return "options";
+  // Nothing conclusive among the first 80 components: say nothing rather than guess.
   return "unknown";
 }
 

@@ -47,7 +47,7 @@ export interface AppInfo {
   name: string;
   mount: string;
   version: string;
-  api: "composition" | "options" | "unknown";
+  api: "composition" | "options" | "mixed" | "unknown";
   components: number;
   pinia: boolean;
   router: boolean;

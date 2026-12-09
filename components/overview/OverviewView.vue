@@ -6,6 +6,20 @@ import { activeModule, apps, componentCount, latency, loadRouter, loadStores, pa
 
 const app = computed(() => apps.value[0] || null);
 
+/** Only claim an API style when the sampled components actually showed one. */
+const apiLabel = computed(() => {
+  switch (app.value?.api) {
+    case "composition":
+      return "Composition API";
+    case "options":
+      return "Options API";
+    case "mixed":
+      return "Composition + Options";
+    default:
+      return "";
+  }
+});
+
 const treeDepthLabel = computed(() => {
   const max = tree.value.reduce((acc, node) => Math.max(acc, node.depth), 0);
   return max ? `depth ${max}` : "empty";
@@ -38,7 +52,7 @@ async function rescan() {
         <div>
           <div class="flex items-center gap-2">
             <h1 class="text-[16px] font-semibold tracking-[-0.2px]">Application Overview</h1>
-            <span class="rounded-sm bg-success-container px-1.5 py-0.5 font-mono text-[10px] text-success-fg">Hook Active</span>
+            <span class="rounded-sm bg-success-container px-1.5 py-0.5 font-mono text-[10px] text-success-fg">Runtime Active</span>
           </div>
           <p class="mt-1 text-[11px] text-muted">
             {{ apps.length }} Vue application{{ apps.length === 1 ? "" : "s" }} mounted on
@@ -58,7 +72,10 @@ async function rescan() {
         </div>
         <div class="grid min-h-8 grid-cols-[160px_1fr] items-center gap-2 px-3 py-1.5">
           <span class="text-[11px] text-muted">Vue version</span>
-          <span class="font-mono text-[12px] num">{{ vue.version || app?.version || "—" }} <span class="text-muted">({{ app?.api === "composition" ? "Composition API" : app?.api === "options" ? "Options API" : "Unknown" }})</span></span>
+          <span class="flex items-center gap-1.5 font-mono text-[12px]">
+            <span class="num">{{ vue.version || app?.version || "—" }}</span>
+            <span v-if="apiLabel" class="rounded-sm border border-outline-variant px-1 font-mono text-[10px] font-normal text-muted">{{ apiLabel }}</span>
+          </span>
         </div>
         <div class="grid min-h-8 grid-cols-[160px_1fr] items-center gap-2 px-3 py-1.5">
           <span class="text-[11px] text-muted">Components</span>

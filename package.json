@@ -1,7 +1,7 @@
 {
   "name": "vue-inspector",
   "private": true,
-  "version": "1.2.3",
+  "version": "1.2.4",
   "author": "ARCTURUS",
   "type": "module",
   "description": "A fast Vue 3 inspector: component tree, live state editing, provide/inject, Pinia and Vue Router inside the DevTools panel.",

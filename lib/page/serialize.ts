@@ -6,6 +6,37 @@ const MAX_DEPTH = 6;
 const MAX_FN_SRC = 4000;
 
 /**
+ * Names a Vue component instance (internal instance or its public proxy) so the
+ * panel can print `<ElOnlyChild>` instead of 58 internal keys.
+ */
+export function componentNameOf(value: any): string {
+  try {
+    if (!value || typeof value !== "object") return "";
+    const inst = value.$ && value.$.type ? value.$ : value;
+    if (!inst || typeof inst !== "object") return "";
+    if (!inst.type || inst.subTree === undefined) return "";
+    const type = inst.type;
+    return type.name || type.__name || type.displayName || "Anonymous";
+  } catch {
+    return "";
+  }
+}
+
+/** Renders a DOM node the way Chrome prints it: `<ul>`, `#text`, `#comment`. */
+export function nodeLabelOf(value: any): string {
+  try {
+    if (!value || typeof value !== "object" || typeof Node === "undefined" || !(value instanceof Node)) return "";
+    if (value.nodeType === 11) return "#fragment";
+    if (value.nodeType === 3) return "#text";
+    if (value.nodeType === 8) return "#comment";
+    const tag = String((value as any).tagName || value.nodeName || "node").toLowerCase();
+    return `<${tag}>`;
+  } catch {
+    return "";
+  }
+}
+
+/**
  * Functions cross the bridge as a tagged descriptor instead of a bare string so
  * the panel can render `ƒ name()` and show the real source on demand, the way
  * the official DevTools does.
@@ -51,9 +82,10 @@ export function toSerializable(value: unknown, depth = 0, seen = new WeakSet<obj
     if (obj instanceof Error) return { name: obj.name, message: obj.message };
     if (obj instanceof Promise) return "[Promise]";
     if (typeof Node !== "undefined" && obj instanceof Node) {
-      const el = obj as Element;
-      return `<${(el.tagName || "node").toLowerCase()}>`;
+      return { __type: "Node", label: nodeLabelOf(obj) || "<node>" };
     }
+    const compName = componentNameOf(obj);
+    if (compName) return { __type: "Component", name: compName };
     if (obj instanceof Map) {
       const out: Record<string, unknown> = {};
       let count = 0;
@@ -167,6 +199,10 @@ export function previewText(value: unknown): string {
   if (type === "function") return `ƒ ${(value as Function).name || "anonymous"}()`;
   if (type === "symbol") return String(value);
   if (Array.isArray(value)) return `Array(${value.length})`;
+  const nodeLabel = nodeLabelOf(value);
+  if (nodeLabel) return nodeLabel;
+  const compName = componentNameOf(value);
+  if (compName) return `<${compName}>`;
   const ctor = (value as any)?.constructor?.name;
   if (ctor === "Map") return `Map(${(value as Map<unknown, unknown>).size})`;
   if (ctor === "Set") return `Set(${(value as Set<unknown>).size})`;

@@ -32,7 +32,17 @@ const editing = ref(false);
 const draft = ref("");
 const input = ref<HTMLInputElement | null>(null);
 
-const container = computed(() => ["object", "array"].includes(props.kind) && props.value !== null);
+const tagged = computed(() => {
+  const value = props.value as any;
+  if (!value || typeof value !== "object") return "";
+  return typeof value.__type === "string" ? value.__type : "";
+});
+
+/** DOM nodes and component instances print as a single `<tag>` / `<Comp>` leaf. */
+const isNode = computed(() => tagged.value === "Node");
+const isComponent = computed(() => tagged.value === "Component");
+
+const container = computed(() => !isNode.value && !isComponent.value && ["object", "array"].includes(props.kind) && props.value !== null);
 
 /** Functions arrive as `{ __type: "Function", name, src }` so we can show `ƒ name()` and the source. */
 const isFunction = computed(() => props.kind === "function" && !!props.value && typeof props.value === "object");
@@ -83,10 +93,12 @@ function kindOfSerialized(value: unknown): ValueKind {
   if (value && typeof value === "object" && (value as any).__type === "Map") return "map";
   if (value && typeof value === "object" && (value as any).__type === "Set") return "set";
   if (value && typeof value === "object" && (value as any).__type === "Function") return "function";
+  if (value && typeof value === "object" && (value as any).__type === "Node") return "node";
   return "object";
 }
 
 const valueClass = computed(() => {
+  if (isComponent.value) return "text-vue";
   switch (props.kind) {
     case "string":
       return "text-syntax-string";
@@ -99,6 +111,8 @@ const valueClass = computed(() => {
       return "text-muted italic";
     case "function":
       return "text-primary/80";
+    case "node":
+      return "text-vue";
     default:
       return "text-muted";
   }
@@ -106,6 +120,8 @@ const valueClass = computed(() => {
 
 const displayValue = computed(() => {
   if (isFunction.value) return `ƒ ${fnName.value}()`;
+  if (isNode.value) return String((props.value as any).label || "<node>");
+  if (isComponent.value) return `<${(props.value as any).name || "Anonymous"}>`;
   if (container.value) {
     return props.kind === "array" ? `Array(${childCount.value})` : `{ ${childCount.value} }`;
   }

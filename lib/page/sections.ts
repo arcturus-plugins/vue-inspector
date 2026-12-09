@@ -21,6 +21,11 @@ function unwrap(value: unknown): unknown {
   return current;
 }
 
+/** Computed refs and readonly wrappers reject writes, so the panel must not offer editing. */
+function isWritableRx(rx: string): boolean {
+  return rx !== "Computed" && rx !== "Readonly" && rx !== "ShallowReadonly";
+}
+
 function keysOf(record: Record<string, unknown> | null | undefined): string[] {
   if (!record) return [];
   return Object.keys(record).filter((key) => !HIDDEN_KEYS.has(key) && !key.startsWith("__v_"));
@@ -69,7 +74,8 @@ function buildSection(record: Record<string, unknown> | null | undefined, source
     if (filter && !filter(key)) continue;
     try {
       const raw = rawValueOf(record, key);
-      entries.push(makeEntry(key, unwrap(raw), source, editable, reactiveLabel(raw)));
+      const rx = reactiveLabel(raw);
+      entries.push(makeEntry(key, unwrap(raw), source, editable && isWritableRx(rx), rx));
     } catch {
       entries.push({
         key,
@@ -152,7 +158,8 @@ function provideSection(inst: any): SectionData {
     for (const key of Object.keys(own)) {
       try {
         const raw = rawValueOf(own, key);
-        entries.push(makeEntry(key, unwrap(raw), "provide", true, reactiveLabel(raw)));
+        const rx = reactiveLabel(raw);
+        entries.push(makeEntry(key, unwrap(raw), "provide", isWritableRx(rx), rx));
       } catch {
         /* ignore */
       }
@@ -321,6 +328,33 @@ function writePath(root: any, path: Array<string | number>, value: unknown, remo
   }
 }
 
+function readPath(root: any, path: Array<string | number>): unknown {
+  let target = root;
+  for (const key of path) {
+    if (target == null) return undefined;
+    try {
+      target = target[key as any];
+    } catch {
+      return undefined;
+    }
+  }
+  return target;
+}
+
+function sameValue(a: unknown, b: unknown): boolean {
+  if (Object.is(a, b)) return true;
+  if (typeof a !== typeof b) return false;
+  if (a === null || b === null) return false;
+  if (typeof a === "object" && typeof b === "object") {
+    try {
+      return JSON.stringify(toSerializable(a)) === JSON.stringify(toSerializable(b));
+    } catch {
+      return false;
+    }
+  }
+  return false;
+}
+
 export function setComponentValue(params: {
   appId: string;
   uid: number;
@@ -332,7 +366,22 @@ export function setComponentValue(params: {
   const inst = instanceByUid(params.uid);
   if (!inst) throw new Error("Component is no longer mounted");
   const root = resolveRoot(inst, params.section, params.path);
+  const label = params.path.join(".");
+  const before = readPath(root, params.path);
+  // A computed or readonly binding swallows writes silently in production, so
+  // say so instead of reporting a change that never happened.
+  if (!params.remove && (params.section === "state" || params.section === "provide")) {
+    const key = params.path[params.path.length - 1];
+    const rx = params.path.length === 1 && typeof key === "string" ? reactiveLabel(rawValueOf(root, key)) : "";
+    if (rx && !isWritableRx(rx)) throw new Error(`${label} is a ${rx.toLowerCase()} value — Vue ignores writes to it`);
+  }
   writePath(root, params.path, params.value, !!params.remove);
+  if (!params.remove) {
+    const after = readPath(root, params.path);
+    if (!sameValue(after, params.value)) {
+      throw new Error(`${label} did not change — the binding is derived or read-only (was ${String(before)})`);
+    }
+  }
   emitEvent("component:changed", { appId: params.appId, uid: params.uid, section: params.section });
   return { ok: true };
 }

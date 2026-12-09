@@ -117,6 +117,18 @@ const containerLabel = computed(() => (props.kind === "array" ? `[${childCount.v
 
 const canEditInPlace = computed(() => props.editable && ["string", "number", "boolean", "null", "undefined", "bigint"].includes(props.kind));
 
+const readonlyHint = computed(() => {
+  if (props.rx === "Computed") return "Computed value — read-only";
+  if (props.rx === "Readonly" || props.rx === "ShallowReadonly") return `${props.rx} value — read-only`;
+  return "";
+});
+
+const rowTitle = computed(() => {
+  if (readonlyHint.value) return readonlyHint.value;
+  if (props.editable) return canEditInPlace.value ? "Double-click to edit" : displayValue.value;
+  return displayValue.value;
+});
+
 async function startEdit() {
   if (!canEditInPlace.value || editing.value) return;
   editing.value = true;
@@ -212,7 +224,7 @@ function onKeydown(event: KeyboardEvent) {
           type="button"
           class="min-w-0 truncate text-left"
           :class="[valueClass, canEditInPlace ? 'cursor-text' : '']"
-          :title="editable ? 'Double-click to edit' : displayValue"
+          :title="editable ? rowTitle : displayValue"
           @dblclick.stop="startEdit"
           @click="container && (expanded = !expanded)"
         >

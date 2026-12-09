@@ -175,7 +175,7 @@ async function togglePicker() {
           :section="sectionData"
           section-key="state"
           empty-text="No reactive state"
-          hint="Double-click any value to edit · changes apply to the running app"
+          hint="Double-click a value to edit · computed and readonly values are locked"
           allow-remove
           allow-add
           @commit="commit"

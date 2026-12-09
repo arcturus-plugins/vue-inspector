@@ -200,22 +200,70 @@ export function reactiveLabel(raw: unknown): string {
   return "";
 }
 
+/**
+ * Page values can be exotic: revoked proxies, accessors that throw, getters
+ * bound to destroyed instances. Every step here degrades on its own instead of
+ * taking the whole row down.
+ */
 export function makeEntry(key: string, value: unknown, source: string, editable: boolean, rx = ""): ValueEntry {
-  const kind = kindOf(value);
+  let kind: ValueKind = "unknown";
+  try {
+    kind = kindOf(value);
+  } catch {
+    kind = "unknown";
+  }
+
+  let preview = "";
+  try {
+    preview = previewText(value);
+  } catch {
+    preview = `[unreadable: ${describeError(value)}]`;
+  }
+
+  let serialized: unknown = null;
+  try {
+    serialized = toSerializable(value);
+  } catch {
+    serialized = null;
+  }
+
+  let type = "";
+  try {
+    type = typeLabel(value);
+  } catch {
+    type = "Unknown";
+  }
+
   const entry: ValueEntry = {
     key,
     kind,
-    type: typeLabel(value),
-    preview: previewText(value),
-    value: toSerializable(value),
+    type,
+    preview,
+    value: serialized,
     editable: editable && kind !== "function" && kind !== "symbol",
     source,
     rx: rx || undefined,
   };
-  if (kind === "array") entry.size = (value as unknown[]).length;
-  if (kind === "map" || kind === "set") entry.size = (value as Map<unknown, unknown>).size;
-  if (kind === "object") entry.size = Object.keys(value as object).length;
+  try {
+    if (kind === "array") entry.size = (value as unknown[]).length;
+    if (kind === "map" || kind === "set") entry.size = (value as Map<unknown, unknown>).size;
+    if (kind === "object") entry.size = Object.keys(value as object).length;
+  } catch {
+    /* size is cosmetic */
+  }
   return entry;
+}
+
+function describeError(value: unknown): string {
+  if (value === null) return "null";
+  const type = typeof value;
+  if (type !== "object" && type !== "function") return type;
+  try {
+    const ctor = (value as any)?.constructor?.name;
+    return ctor ? `unreadable ${ctor}` : "unreadable object";
+  } catch {
+    return "unreadable proxy";
+  }
 }
 
 export function isPlainEditable(entry: ValueEntry): boolean {

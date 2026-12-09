@@ -8,7 +8,7 @@ import type {
   ValueEntry,
 } from "@lib/types";
 import { describeElement, elementOfInstance } from "@page/dom";
-import { makeEntry, reactiveLabel, toSerializable } from "@page/serialize";
+import { makeEntry, previewText, reactiveLabel, toSerializable } from "@page/serialize";
 import { allApps, appEntry, displayNameOf, fileOf, instanceByUid, uidOf } from "@page/tree";
 import { emitEvent } from "@page/channel";
 
@@ -17,7 +17,20 @@ const HIDDEN_KEYS = new Set(["__v_skip", "__v_isReactive", "__v_isReadonly", "__
 function unwrap(value: unknown): unknown {
   let current: any = value;
   let guard = 0;
-  while (current && current.__v_isRef === true && guard++ < 3) current = current.value;
+  while (guard++ < 3) {
+    let isRef = false;
+    try {
+      isRef = !!current && current.__v_isRef === true;
+    } catch {
+      return current;
+    }
+    if (!isRef) break;
+    try {
+      current = current.value;
+    } catch {
+      return current;
+    }
+  }
   return current;
 }
 
@@ -68,20 +81,70 @@ function isComponentDefinition(value: unknown): boolean {
   return named && typeof def.render === "function" && (typeof def.setup === "function" || !!def.props);
 }
 
+/**
+ * `inst.props` is the resolved proxy and is usually readable, but some builds
+ * hand back a dead proxy after an in-place update. In that case fall back to the
+ * raw vnode props, which are plain data.
+ */
+function readProps(inst: any): SectionData {
+  const section = buildSection(inst?.props, "prop", true);
+  const broken = !section.entries.length || section.entries.every((entry) => String(entry.preview).startsWith("[unreadable"));
+  if (!broken) return section;
+  try {
+    const declared = inst?.type?.props;
+    const raw: Record<string, unknown> | null = inst?.vnode?.props || null;
+    if (!raw) return section;
+    const names = Array.isArray(declared) ? declared : declared && typeof declared === "object" ? Object.keys(declared) : Object.keys(raw);
+    const filtered: Record<string, unknown> = {};
+    for (const name of names) {
+      if (!(name in raw)) continue;
+      try {
+        filtered[name] = (raw as any)[name];
+      } catch {
+        /* skip */
+      }
+    }
+    const fallback = buildSection(filtered, "prop", true);
+    return fallback.entries.length ? fallback : section;
+  } catch {
+    return section;
+  }
+}
+
 function buildSection(record: Record<string, unknown> | null | undefined, source: string, editable: boolean, filter?: (key: string) => boolean): SectionData {
   const entries: ValueEntry[] = [];
-  for (const key of keysOf(record)) {
-    if (filter && !filter(key)) continue;
+  let keys: string[] = [];
+  try {
+    keys = keysOf(record);
+  } catch {
+    // A record whose own keys cannot be enumerated (revoked proxy) must not
+    // take the whole section down.
+    keys = [];
+  }
+  for (const key of keys) {
+    try {
+      if (filter && !filter(key)) continue;
+    } catch {
+      continue;
+    }
     try {
       const raw = rawValueOf(record, key);
       const rx = reactiveLabel(raw);
       entries.push(makeEntry(key, unwrap(raw), source, editable && isWritableRx(rx), rx));
-    } catch {
+    } catch (error) {
+      // Last resort: expose the key with whatever we could read, so a hostile
+      // getter can no longer blank out a whole section.
+      let preview = `[unreadable: ${(error as Error)?.message || String(error)}]`;
+      try {
+        preview = previewText(unwrap((record as any)[key]));
+      } catch {
+        /* keep the diagnostic text */
+      }
       entries.push({
         key,
         kind: "unknown",
         type: "Unknown",
-        preview: "[unreadable]",
+        preview,
         value: null,
         editable: false,
         source,
@@ -261,7 +324,7 @@ export function getDetails(appId: string, uid: number): ComponentDetails | null 
     }
   }
 
-  const props = buildSection(inst.props, "prop", true);
+  const props = readProps(inst);
   const parents: Array<{ uid: number; name: string }> = [];
   let parent = inst.parent;
   let guard = 0;

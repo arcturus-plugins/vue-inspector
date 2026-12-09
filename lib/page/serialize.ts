@@ -3,6 +3,29 @@ import type { ValueEntry, ValueKind } from "@lib/types";
 const MAX_ARRAY = 60;
 const MAX_KEYS = 80;
 const MAX_DEPTH = 6;
+const MAX_FN_SRC = 4000;
+
+/**
+ * Functions cross the bridge as a tagged descriptor instead of a bare string so
+ * the panel can render `ƒ name()` and show the real source on demand, the way
+ * the official DevTools does.
+ */
+export function describeFunction(fn: Function): { __type: "Function"; name: string; src: string } {
+  let name = "";
+  try {
+    name = fn.name || "";
+  } catch {
+    name = "";
+  }
+  let src = "";
+  try {
+    src = String(fn);
+  } catch {
+    src = "function () {}";
+  }
+  if (src.length > MAX_FN_SRC) src = `${src.slice(0, MAX_FN_SRC)}\n… truncated`;
+  return { __type: "Function", name, src };
+}
 
 /** Converts page values into structured-clone friendly data without touching Vue internals too hard. */
 export function toSerializable(value: unknown, depth = 0, seen = new WeakSet<object>()): unknown {
@@ -13,7 +36,7 @@ export function toSerializable(value: unknown, depth = 0, seen = new WeakSet<obj
   if (type === "undefined") return undefined;
   if (type === "bigint") return `${value}n`;
   if (type === "symbol") return String(value);
-  if (type === "function") return "[Function]";
+  if (type === "function") return describeFunction(value as Function);
 
   const obj = value as any;
   if (obj === window || obj === document) return "[Window]";

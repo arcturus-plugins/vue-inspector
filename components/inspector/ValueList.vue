@@ -56,6 +56,7 @@ function submitAdd() {
         :kind="entry.kind"
         :path="[entry.key]"
         :type-label="entry.type"
+        :preview="entry.preview"
         :editable="entry.editable"
         :source="entry.source"
         :rx="entry.rx"

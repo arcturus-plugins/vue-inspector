@@ -42,6 +42,11 @@ export function previewOf(value: unknown, depth = 0): string {
   if (type === "function") return "ƒ";
   if (type === "symbol") return String(value);
   if (Array.isArray(value)) return `Array(${value.length})`;
+  if (value && typeof value === "object" && (value as any).__type === "Function") {
+    return `ƒ ${(value as any).name || "anonymous"}()`;
+  }
+  if (value && typeof value === "object" && (value as any).__type === "Map") return `Map(${(value as any).size})`;
+  if (value && typeof value === "object" && (value as any).__type === "Set") return `Set(${(value as any).size})`;
   if (depth > 0) return "{…}";
   const ctor = (value as any)?.constructor?.name;
   if (ctor === "Map") return `Map(${(value as any).size})`;

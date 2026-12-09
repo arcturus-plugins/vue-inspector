@@ -15,10 +15,11 @@ const props = withDefaults(
     editable?: boolean;
     source?: string;
     rx?: string;
+    preview?: string;
     allowRemove?: boolean;
     defaultExpanded?: boolean;
   }>(),
-  { depth: 0, typeLabel: "", editable: false, source: "", rx: "", allowRemove: false, defaultExpanded: false },
+  { depth: 0, typeLabel: "", editable: false, source: "", rx: "", preview: "", allowRemove: false, defaultExpanded: false },
 );
 
 const emit = defineEmits<{
@@ -26,12 +27,27 @@ const emit = defineEmits<{
   json: [path: Array<string | number>, value: unknown];
 }>();
 
-const expanded = ref(props.defaultExpanded || props.depth === 0);
+const expanded = ref(props.defaultExpanded || (props.depth === 0 && props.kind !== "function"));
 const editing = ref(false);
 const draft = ref("");
 const input = ref<HTMLInputElement | null>(null);
 
 const container = computed(() => ["object", "array"].includes(props.kind) && props.value !== null);
+
+/** Functions arrive as `{ __type: "Function", name, src }` so we can show `ƒ name()` and the source. */
+const isFunction = computed(() => props.kind === "function" && !!props.value && typeof props.value === "object");
+const fnName = computed(() => (isFunction.value ? String((props.value as any).name || "anonymous") : ""));
+const fnSrc = computed(() => {
+  if (!isFunction.value) return "";
+  const raw = String((props.value as any).src || "");
+  // Dedent so the body lines up under the signature instead of keeping the
+  // source file's indentation.
+  const lines = raw.split("\n");
+  const rest = lines.slice(1);
+  const indents = rest.filter((line) => line.trim()).map((line) => line.match(/^[ \t]*/)?.[0].length || 0);
+  const cut = indents.length ? Math.min(...indents) : 0;
+  return [lines[0], ...rest.map((line) => (line.trim() ? line.slice(cut) : ""))].join("\n");
+});
 const childCount = computed(() => {
   if (props.kind === "array") return (props.value as unknown[]).length;
   if (props.kind === "object") return Object.keys(props.value as object).length;
@@ -66,6 +82,7 @@ function kindOfSerialized(value: unknown): ValueKind {
   if (type === "string" || type === "number" || type === "boolean") return type as ValueKind;
   if (value && typeof value === "object" && (value as any).__type === "Map") return "map";
   if (value && typeof value === "object" && (value as any).__type === "Set") return "set";
+  if (value && typeof value === "object" && (value as any).__type === "Function") return "function";
   return "object";
 }
 
@@ -81,17 +98,18 @@ const valueClass = computed(() => {
     case "undefined":
       return "text-muted italic";
     case "function":
-      return "text-muted";
+      return "text-primary/80";
     default:
       return "text-muted";
   }
 });
 
 const displayValue = computed(() => {
+  if (isFunction.value) return `ƒ ${fnName.value}()`;
   if (container.value) {
     return props.kind === "array" ? `Array(${childCount.value})` : `{ ${childCount.value} }`;
   }
-  const preview = previewOf(props.value);
+  const preview = props.preview || previewOf(props.value);
   return preview.length > 90 ? preview.slice(0, 90) + "…" : preview;
 });
 
@@ -143,7 +161,8 @@ function openJson() {
 }
 
 function copyValue() {
-  navigator.clipboard?.writeText(jsonStringify(props.value)).catch(() => undefined);
+  const text = isFunction.value ? fnSrc.value : jsonStringify(props.value);
+  navigator.clipboard?.writeText(text).catch(() => undefined);
 }
 
 function onKeydown(event: KeyboardEvent) {
@@ -165,10 +184,11 @@ function onKeydown(event: KeyboardEvent) {
       :title="source ? `source: ${source}` : undefined"
     >
       <button
-        v-if="container"
+        v-if="container || isFunction"
         type="button"
         class="flex h-3.5 w-3.5 shrink-0 items-center justify-center rounded-sm text-muted hover:text-on-surface"
         :aria-expanded="expanded"
+        :title="isFunction ? 'Show source' : undefined"
         @click="expanded = !expanded"
       >
         <ChevronRight class="h-3 w-3 transition-transform duration-100" :class="expanded && 'rotate-90'" />
@@ -207,6 +227,7 @@ function onKeydown(event: KeyboardEvent) {
           class="flex items-center gap-0.5 opacity-0 transition-opacity duration-100 group-hover:opacity-100"
         >
           <button
+            v-if="!isFunction"
             type="button"
             class="flex h-5 w-5 items-center justify-center rounded-sm text-muted hover:bg-container hover:text-on-surface"
             title="Edit as JSON"
@@ -253,5 +274,11 @@ function onKeydown(event: KeyboardEvent) {
         @json="(path, value) => emit('json', path, value)"
       />
     </div>
+
+    <pre
+      v-if="isFunction && expanded"
+      class="my-1 max-h-64 overflow-auto whitespace-pre-wrap break-words rounded-sm border border-outline-variant bg-surface-low px-2 py-1.5 font-mono text-[11px] leading-[16px] text-on-surface/85"
+      :style="{ marginLeft: `${8 + depth * 12 + 18}px` }"
+    >{{ fnSrc }}</pre>
   </div>
 </template>

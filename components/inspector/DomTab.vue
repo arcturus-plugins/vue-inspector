@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, watch } from "vue";
+import { computed, nextTick, ref, watch } from "vue";
 import { Check, Code2, Copy, Crosshair, MousePointerClick } from "lucide-vue-next";
 import { toast } from "vue-sonner";
 import type { ComponentDetails } from "@lib/types";
@@ -9,7 +9,10 @@ import Button from "@ui/button/Button.vue";
 
 const props = defineProps<{ details: ComponentDetails }>();
 
+const HTML_LIMIT = 12000;
+
 const html = ref("");
+const total = ref(0);
 const htmlError = ref("");
 const loading = ref(false);
 const copied = ref("");
@@ -19,13 +22,67 @@ async function loadHtml() {
   htmlError.value = "";
   try {
     const selector = JSON.stringify(props.details.selector || "");
-    html.value = await transport.evalInPage<string>(
-      `(() => { const el = document.querySelector(${selector}); if (!el) return ""; return el.outerHTML.slice(0, 6000); })()`,
+    const result = await transport.evalInPage<{ html: string; total: number } | null>(
+      `(() => { const el = document.querySelector(${selector}); if (!el) return null; const full = el.outerHTML || ""; return { html: full.slice(0, ${HTML_LIMIT}), total: full.length }; })()`,
     );
+    html.value = result?.html || "";
+    total.value = result?.total || 0;
   } catch (error) {
     htmlError.value = (error as Error).message;
   } finally {
     loading.value = false;
+  }
+}
+
+/** One element per line with indentation — a raw outerHTML is unreadable in a panel. */
+const pretty = computed(() => {
+  if (!html.value) return "";
+  const lines = html.value.replace(/></g, ">\n<").split("\n");
+  let depth = 0;
+  return lines
+    .map((line) => {
+      const closing = /^<\//.test(line);
+      if (closing) depth = Math.max(0, depth - 1);
+      const out = `${"  ".repeat(depth)}${line}`;
+      const opens = /^<[a-zA-Z][^>]*[^/]>$/.test(line);
+      if (opens && !/^<(area|base|br|col|embed|hr|img|input|link|meta|source|track|wbr)\b/i.test(line)) depth += 1;
+      return out;
+    })
+    .join("\n");
+});
+
+const truncated = computed(() => total.value > html.value.length);
+
+/* A subtle fade tells the eye "there is more below" — a bare cut-off line looks broken. */
+const scroller = ref<HTMLElement | null>(null);
+const atBottom = ref(false);
+
+function onScroll() {
+  const el = scroller.value;
+  if (!el) return;
+  atBottom.value = el.scrollTop + el.clientHeight >= el.scrollHeight - 24;
+}
+
+const hasMore = computed(() => !!pretty.value && (truncated.value || !atBottom.value));
+
+watch(pretty, async () => {
+  atBottom.value = false;
+  await nextTick();
+  const el = scroller.value;
+  if (el) atBottom.value = el.scrollHeight <= el.clientHeight + 24;
+});
+
+/** Copies the whole element, even when the viewer only renders the first chunk. */
+async function copyFullHtml() {
+  try {
+    const selector = JSON.stringify(props.details.selector || "");
+    const full = await transport.evalInPage<string | null>(
+      `(() => { const el = document.querySelector(${selector}); return el ? el.outerHTML : null; })()`,
+    );
+    if (!full) throw new Error("Element is not attached to the document.");
+    await copy(full, "HTML");
+  } catch (error) {
+    toast.error((error as Error).message);
   }
 }
 
@@ -48,8 +105,8 @@ async function inspectInElements() {
 </script>
 
 <template>
-  <div class="flex min-h-0 flex-1 flex-col overflow-y-auto">
-    <div class="border-b border-outline-variant bg-surface-low px-3 py-2">
+  <div class="flex min-h-0 flex-1 flex-col">
+    <div class="shrink-0 border-b border-outline-variant bg-surface-low px-3 py-2">
       <div class="flex flex-wrap items-center gap-1.5 font-mono text-[11px]">
         <span class="text-muted">element</span>
         <span class="rounded-sm border border-outline-variant bg-surface px-1.5 py-0.5 text-on-surface">&lt;{{ details.tag || "unknown" }}&gt;</span>
@@ -62,22 +119,28 @@ async function inspectInElements() {
       <div class="mt-1 truncate font-mono text-[10px] text-muted">{{ details.classes || "no classes" }}</div>
     </div>
 
-    <div class="flex flex-wrap items-center gap-1.5 border-b border-outline-variant px-3 py-1.5">
+    <div class="flex shrink-0 flex-wrap items-center gap-1.5 border-b border-outline-variant px-3 py-1.5">
       <Button variant="secondary" size="xs" @click="reveal(details.uid)"><Crosshair class="h-3 w-3" /> Reveal in page</Button>
       <Button variant="secondary" size="xs" @click="inspectInElements"><MousePointerClick class="h-3 w-3" /> Inspect in Elements</Button>
       <Button variant="ghost" size="xs" @click="loadHtml"><Code2 class="h-3 w-3" /> Reload HTML</Button>
-      <Button variant="ghost" size="xs" @click="copy(html, 'HTML')">
+      <Button variant="ghost" size="xs" @click="copyFullHtml">
         <Check v-if="copied === 'HTML'" class="h-3 w-3 text-success" />
         <Copy v-else class="h-3 w-3" />
         Copy HTML
       </Button>
     </div>
 
-    <div class="min-h-0 flex-1 overflow-auto">
-      <pre v-if="html" class="whitespace-pre-wrap break-all p-3 font-mono text-[11px] leading-[17px] text-muted">{{ html }}</pre>
-      <div v-else class="p-3 font-mono text-[11px] text-muted">
-        {{ loading ? "Reading element…" : htmlError || "Element is not attached to the document." }}
+    <div class="relative min-h-0 flex-1">
+      <div ref="scroller" class="h-full overflow-auto" @scroll="onScroll">
+        <pre v-if="pretty" class="whitespace-pre-wrap break-words p-3 pb-6 font-mono text-[11px] leading-[17px] text-muted">{{ pretty }}</pre>
+        <div v-else class="p-3 font-mono text-[11px] text-muted">
+          {{ loading ? "Reading element…" : htmlError || "Element is not attached to the document." }}
+        </div>
+        <div v-if="truncated" class="border-t border-outline-variant bg-surface-low px-3 py-1.5 font-mono text-[10px] text-warning">
+          showing first {{ HTML_LIMIT.toLocaleString() }} of {{ total.toLocaleString() }} characters · Copy HTML copies everything
+        </div>
       </div>
+      <div v-if="hasMore" class="pointer-events-none absolute inset-x-0 bottom-0 h-8 bg-linear-to-t from-surface to-transparent" />
     </div>
   </div>
 </template>

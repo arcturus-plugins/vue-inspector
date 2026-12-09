@@ -17,7 +17,16 @@ const htmlError = ref("");
 const loading = ref(false);
 const copied = ref("");
 
+/** Components such as BaseTransition, KeepAlive or fragment roots never own an element. */
+const hasElement = computed(() => !!props.details.selector);
+
 async function loadHtml() {
+  if (!hasElement.value) {
+    html.value = "";
+    total.value = 0;
+    htmlError.value = "";
+    return;
+  }
   loading.value = true;
   htmlError.value = "";
   try {
@@ -74,8 +83,12 @@ watch(pretty, async () => {
 
 /** Copies the whole element, even when the viewer only renders the first chunk. */
 async function copyFullHtml() {
+  if (!hasElement.value) {
+    toast.error("This component has no element of its own to copy.");
+    return;
+  }
   try {
-    const selector = JSON.stringify(props.details.selector || "");
+    const selector = JSON.stringify(props.details.selector);
     const full = await transport.evalInPage<string | null>(
       `(() => { const el = document.querySelector(${selector}); return el ? el.outerHTML : null; })()`,
     );
@@ -96,6 +109,10 @@ async function copy(text: string, label: string) {
 }
 
 async function inspectInElements() {
+  if (!hasElement.value) {
+    toast.error("This component has no element of its own to inspect.");
+    return;
+  }
   try {
     await transport.evalInPage(`inspect(document.querySelector(${JSON.stringify(props.details.selector)}))`);
   } catch (error) {
@@ -120,10 +137,10 @@ async function inspectInElements() {
     </div>
 
     <div class="flex shrink-0 flex-wrap items-center gap-1.5 border-b border-outline-variant px-3 py-1.5">
-      <Button variant="secondary" size="xs" @click="reveal(details.uid)"><Crosshair class="h-3 w-3" /> Reveal in page</Button>
-      <Button variant="secondary" size="xs" @click="inspectInElements"><MousePointerClick class="h-3 w-3" /> Inspect in Elements</Button>
-      <Button variant="ghost" size="xs" @click="loadHtml"><Code2 class="h-3 w-3" /> Reload HTML</Button>
-      <Button variant="ghost" size="xs" @click="copyFullHtml">
+      <Button variant="secondary" size="xs" :disabled="!hasElement" @click="reveal(details.uid)"><Crosshair class="h-3 w-3" /> Reveal in page</Button>
+      <Button variant="secondary" size="xs" :disabled="!hasElement" @click="inspectInElements"><MousePointerClick class="h-3 w-3" /> Inspect in Elements</Button>
+      <Button variant="ghost" size="xs" :disabled="!hasElement" @click="loadHtml"><Code2 class="h-3 w-3" /> Reload HTML</Button>
+      <Button variant="ghost" size="xs" :disabled="!hasElement" @click="copyFullHtml">
         <Check v-if="copied === 'HTML'" class="h-3 w-3 text-success" />
         <Copy v-else class="h-3 w-3" />
         Copy HTML
@@ -133,6 +150,10 @@ async function inspectInElements() {
     <div class="relative min-h-0 flex-1">
       <div ref="scroller" class="h-full overflow-auto" @scroll="onScroll">
         <pre v-if="pretty" class="whitespace-pre-wrap break-words p-3 pb-6 font-mono text-[11px] leading-[17px] text-muted">{{ pretty }}</pre>
+        <div v-else-if="!hasElement" class="flex flex-col gap-1 p-3 font-mono text-[11px] text-muted">
+          <span class="text-on-surface">{{ details.name }} does not render an element of its own.</span>
+          <span class="text-muted">Built-in and structural components (Transition, KeepAlive, Suspense, fragment roots) pass their children straight through, so there is no HTML to show here. Pick one of its child components instead.</span>
+        </div>
         <div v-else class="p-3 font-mono text-[11px] text-muted">
           {{ loading ? "Reading element…" : htmlError || "Element is not attached to the document." }}
         </div>

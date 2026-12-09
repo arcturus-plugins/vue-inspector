@@ -211,7 +211,14 @@ const handlers: Record<string, (params: any) => unknown> = {
   },
 
   "component:uidOfElement": (params) => {
-    const el = document.querySelector(params?.selector);
+    const selector = typeof params?.selector === "string" ? params.selector.trim() : "";
+    if (!selector) throw new Error("This component has no element selector");
+    let el: Element | null = null;
+    try {
+      el = document.querySelector(selector);
+    } catch {
+      throw new Error(`Invalid selector: ${selector}`);
+    }
     if (!el) throw new Error("Element not found");
     const picked = resolvePicked(el);
     return picked || null;

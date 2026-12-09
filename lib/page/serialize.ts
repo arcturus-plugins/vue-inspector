@@ -1,0 +1,176 @@
+import type { ValueEntry, ValueKind } from "@lib/types";
+
+const MAX_ARRAY = 60;
+const MAX_KEYS = 80;
+const MAX_DEPTH = 6;
+
+/** Converts page values into structured-clone friendly data without touching Vue internals too hard. */
+export function toSerializable(value: unknown, depth = 0, seen = new WeakSet<object>()): unknown {
+  if (value === null) return null;
+  const type = typeof value;
+  if (type === "string" || type === "boolean") return value;
+  if (type === "number") return Number.isFinite(value as number) ? value : String(value);
+  if (type === "undefined") return undefined;
+  if (type === "bigint") return `${value}n`;
+  if (type === "symbol") return String(value);
+  if (type === "function") return "[Function]";
+
+  const obj = value as any;
+  if (obj === window || obj === document) return "[Window]";
+  if (seen.has(obj)) return "[Circular]";
+  if (depth > MAX_DEPTH) return "[Depth]";
+  seen.add(obj);
+
+  try {
+    if (obj.__v_isRef === true) return toSerializable(obj.value, depth + 1, seen);
+    if (obj instanceof Date) return obj.toISOString();
+    if (obj instanceof RegExp) return String(obj);
+    if (obj instanceof Error) return { name: obj.name, message: obj.message };
+    if (obj instanceof Promise) return "[Promise]";
+    if (typeof Node !== "undefined" && obj instanceof Node) {
+      const el = obj as Element;
+      return `<${(el.tagName || "node").toLowerCase()}>`;
+    }
+    if (obj instanceof Map) {
+      const out: Record<string, unknown> = {};
+      let count = 0;
+      for (const [key, val] of obj) {
+        if (count++ >= MAX_KEYS) break;
+        out[String(key)] = toSerializable(val, depth + 1, seen);
+      }
+      return { __type: "Map", size: obj.size, entries: out };
+    }
+    if (obj instanceof Set) {
+      return {
+        __type: "Set",
+        size: obj.size,
+        values: Array.from(obj)
+          .slice(0, MAX_ARRAY)
+          .map((item) => toSerializable(item, depth + 1, seen)),
+      };
+    }
+    if (ArrayBuffer.isView(obj)) return Array.from(obj as unknown as ArrayLike<number>).slice(0, MAX_ARRAY);
+    if (Array.isArray(obj)) {
+      const list = obj.slice(0, MAX_ARRAY).map((item) => toSerializable(item, depth + 1, seen));
+      if (obj.length > MAX_ARRAY) list.push(`[…${obj.length - MAX_ARRAY} more]`);
+      return list;
+    }
+
+    const out: Record<string, unknown> = {};
+    let count = 0;
+    const keys = Object.keys(obj);
+    for (const key of keys) {
+      if (count++ >= MAX_KEYS) {
+        out["…"] = `[+${keys.length - MAX_KEYS} keys]`;
+        break;
+      }
+      let val: unknown;
+      try {
+        val = obj[key];
+      } catch {
+        val = "[Getter error]";
+      }
+      if (val === undefined) continue;
+      out[key] = toSerializable(val, depth + 1, seen);
+    }
+    return out;
+  } catch {
+    return "[Unserializable]";
+  }
+}
+
+export function kindOf(value: unknown): ValueKind {
+  if (value === null) return "null";
+  if (value === undefined) return "undefined";
+  const type = typeof value;
+  if (type === "string" || type === "number" || type === "boolean") return type as ValueKind;
+  if (type === "function") return "function";
+  if (type === "symbol") return "symbol";
+  if (type === "bigint") return "bigint";
+  const obj = value as any;
+  const ctor = obj?.constructor?.name;
+  if (Array.isArray(value)) return "array";
+  if (ctor === "Map") return "map";
+  if (ctor === "Set") return "set";
+  if (ctor === "Date") return "date";
+  if (ctor === "RegExp") return "regexp";
+  if (ctor === "Promise") return "promise";
+  if (value instanceof Error) return "error";
+  if (typeof Node !== "undefined" && value instanceof Node) return "node";
+  return "object";
+}
+
+export function typeLabel(value: unknown): string {
+  const kind = kindOf(value);
+  switch (kind) {
+    case "array":
+      return `Array(${(value as unknown[]).length})`;
+    case "map":
+      return `Map(${(value as Map<unknown, unknown>).size})`;
+    case "set":
+      return `Set(${(value as Set<unknown>).size})`;
+    case "object": {
+      const ctor = (value as any)?.constructor?.name;
+      return ctor && ctor !== "Object" ? ctor : "Object";
+    }
+    case "date":
+      return "Date";
+    case "function":
+      return "Function";
+    case "null":
+      return "Null";
+    case "undefined":
+      return "Undefined";
+    case "number":
+      return "Number";
+    case "string":
+      return "String";
+    case "boolean":
+      return "Boolean";
+    default:
+      return kind.charAt(0).toUpperCase() + kind.slice(1);
+  }
+}
+
+export function previewText(value: unknown): string {
+  if (value === null) return "null";
+  if (value === undefined) return "undefined";
+  const type = typeof value;
+  if (type === "string") {
+    const text = value as string;
+    return text.length > 60 ? JSON.stringify(`${text.slice(0, 60)}…`) : JSON.stringify(text);
+  }
+  if (type === "number" || type === "boolean" || type === "bigint") return String(value);
+  if (type === "function") return `ƒ ${(value as Function).name || "anonymous"}()`;
+  if (type === "symbol") return String(value);
+  if (Array.isArray(value)) return `Array(${value.length})`;
+  const ctor = (value as any)?.constructor?.name;
+  if (ctor === "Map") return `Map(${(value as Map<unknown, unknown>).size})`;
+  if (ctor === "Set") return `Set(${(value as Set<unknown>).size})`;
+  if (ctor === "Date") return (value as Date).toISOString();
+  if (value instanceof Error) return `${(value as Error).name}: ${(value as Error).message}`;
+  const keys = Object.keys(value as object);
+  if (!keys.length) return "{}";
+  return `{ ${keys.slice(0, 4).join(", ")}${keys.length > 4 ? ", …" : ""} }`;
+}
+
+export function makeEntry(key: string, value: unknown, source: string, editable: boolean): ValueEntry {
+  const kind = kindOf(value);
+  const entry: ValueEntry = {
+    key,
+    kind,
+    type: typeLabel(value),
+    preview: previewText(value),
+    value: toSerializable(value),
+    editable: editable && kind !== "function" && kind !== "symbol",
+    source,
+  };
+  if (kind === "array") entry.size = (value as unknown[]).length;
+  if (kind === "map" || kind === "set") entry.size = (value as Map<unknown, unknown>).size;
+  if (kind === "object") entry.size = Object.keys(value as object).length;
+  return entry;
+}
+
+export function isPlainEditable(entry: ValueEntry): boolean {
+  return ["string", "number", "boolean", "null", "undefined", "bigint"].includes(entry.kind);
+}

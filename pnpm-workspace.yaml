@@ -1,0 +1,6 @@
+nodeLinker: hoisted
+packageImportMethod: hardlink
+autoInstallPeers: true
+strictPeerDependencies: false
+onlyBuiltDependencies:
+  - esbuild

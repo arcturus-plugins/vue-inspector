@@ -1,0 +1,41 @@
+{
+  "name": "vue-inspector",
+  "private": true,
+  "version": "1.0.0",
+  "author": "ARCTURUS",
+  "type": "module",
+  "description": "A fast Vue 3 inspector: component tree, live state editing, provide/inject, Pinia and Vue Router inside the DevTools panel.",
+  "scripts": {
+    "dev": "wxt",
+    "dev:firefox": "wxt -b firefox",
+    "build": "wxt build",
+    "build:firefox": "wxt build -b firefox",
+    "zip": "wxt zip",
+    "zip:firefox": "wxt zip -b firefox",
+    "compile": "vue-tsc --noEmit",
+    "playground": "vite --config playground/vite.config.ts",
+    "postinstall": "wxt prepare"
+  },
+  "dependencies": {
+    "@vueuse/core": "^15.1.0",
+    "clsx": "^2.1.1",
+    "lucide-vue-next": "^1.0.0",
+    "reka-ui": "^2.12.0",
+    "tailwind-merge": "^3.7.3",
+    "vue": "^3.5.47",
+    "vue-sonner": "^2.0.9"
+  },
+  "devDependencies": {
+    "@tailwindcss/vite": "^4.3.5",
+    "@types/node": "^26.6.11",
+    "@wxt-dev/module-vue": "^1.0.3",
+    "pinia": "^4.1.0",
+    "prettier": "^3.10.2",
+    "tailwindcss": "^4.3.5",
+    "typescript": "5.9.3",
+    "vue-router": "^5.6.1",
+    "vue-tsc": "^3.3.14",
+    "web-ext": "^10.9.0",
+    "wxt": "^0.21.5"
+  }
+}

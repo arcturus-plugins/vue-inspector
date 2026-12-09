@@ -289,10 +289,20 @@ function handleCall(id: string, method: string, params: any) {
  * a pasted line returns the real instance instead of relying on
  * `__vueParentComponent`, which production builds never write.
  */
+function rebuildTrees() {
+  try {
+    for (const entry of detectApps()) buildTree(entry);
+  } catch {
+    /* a page mid-teardown must not throw out of the console helper */
+  }
+}
+
 function installConsoleApi() {
   const api = {
     apps: () => listApps().map((entry) => ({ id: entry.id, name: entry.name, mount: entry.mount, version: entry.version, api: entry.api, components: entry.components, vue2: false })),
-    component: (uid: number) => instanceByUid(Number(uid)) || null,
+    // A uid only exists once the tree has been built, so rebuild on a miss
+    // instead of handing back null for a component the panel already listed.
+    component: (uid: number) => instanceByUid(Number(uid)) || (rebuildTrees(), instanceByUid(Number(uid))) || null,
     element: (uid: number) => {
       const inst = instanceByUid(Number(uid));
       return inst ? elementOfInstance(inst) : null;

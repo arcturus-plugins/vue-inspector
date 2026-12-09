@@ -122,6 +122,18 @@ async function copyJs() {
 const vueSnippet = computed(() => `window.__vueInspector.component(${props.details.uid})`);
 
 async function copyVue() {
+  // The handle lives in the page's main world, so it is absent on tabs that were
+  // opened before the extension was installed or reloaded.
+  let ready = true;
+  try {
+    ready = await transport.evalInPage<boolean>("typeof window.__vueInspector === 'object' && !!window.__vueInspector");
+  } catch {
+    ready = true; // Cannot ask the page — copy anyway rather than block the user.
+  }
+  if (!ready) {
+    toast.error("Console handle is missing on this tab — reload the page once, then try again.", { duration: 4000 });
+    return;
+  }
   await copy(vueSnippet.value, "Vue");
 }
 

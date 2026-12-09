@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, nextTick, ref, watch } from "vue";
-import { Check, Code2, Copy, Crosshair, MousePointerClick } from "lucide-vue-next";
+import { Check, Code2, Copy, Crosshair, MousePointerClick, Terminal } from "lucide-vue-next";
 import { toast } from "vue-sonner";
 import type { ComponentDetails } from "@lib/types";
 import { transport } from "@panel/transport";
@@ -101,6 +101,23 @@ async function copyFullHtml() {
 
 watch(() => props.details.selector, loadHtml, { immediate: true });
 
+/**
+ * A ready-to-paste `document.querySelector(…)` call: drop it in the page console
+ * and you get the element back, so its attrs/props can be read in JS directly.
+ */
+const jsSnippet = computed(() => {
+  if (!props.details.selector) return "";
+  return `document.querySelector(${JSON.stringify(props.details.selector)})`;
+});
+
+async function copyJs() {
+  if (!jsSnippet.value) {
+    toast.error("This component has no element of its own to query.");
+    return;
+  }
+  await copy(jsSnippet.value, "JS");
+}
+
 async function copy(text: string, label: string) {
   await navigator.clipboard?.writeText(text);
   copied.value = label;
@@ -144,6 +161,11 @@ async function inspectInElements() {
         <Check v-if="copied === 'HTML'" class="h-3 w-3 text-success" />
         <Copy v-else class="h-3 w-3" />
         Copy HTML
+      </Button>
+    <Button variant="ghost" size="xs" :disabled="!hasElement" @click="copyJs" :title="jsSnippet || 'No element to query'">
+        <Check v-if="copied === 'JS'" class="h-3 w-3 text-success" />
+        <Terminal v-else class="h-3 w-3" />
+        Copy JS
       </Button>
     </div>
 

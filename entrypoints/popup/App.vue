@@ -1,17 +1,17 @@
 <script setup lang="ts">
 import { onMounted, ref } from "vue";
-import { Toaster, toast } from "vue-sonner";
-import { Crosshair, ExternalLink, Loader2, RefreshCw } from "lucide-vue-next";
+import { Toaster } from "vue-sonner";
+import { browser } from "wxt/browser";
+import { Loader2 } from "lucide-vue-next";
 import { transport } from "@panel/transport";
 import { applyTheme, initTheme, theme } from "@composables/useInspector";
 import type { AppInfo } from "@lib/types";
-import Button from "@ui/button/Button.vue";
 
 const loading = ref(true);
 const apps = ref<AppInfo[]>([]);
 const vue = ref({ detected: false, version: "", vue2: false });
 const page = ref({ url: "", title: "" });
-const pickerBusy = ref(false);
+const version = browser.runtime.getManifest().version;
 
 async function load() {
   loading.value = true;
@@ -24,19 +24,6 @@ async function load() {
     vue.value = { detected: false, version: "", vue2: false };
   } finally {
     loading.value = false;
-  }
-}
-
-async function pick() {
-  pickerBusy.value = true;
-  try {
-    await transport.call("picker:start");
-    toast.success("Picker armed — click an element in the page", { duration: 2200 });
-    window.setTimeout(() => window.close(), 700);
-  } catch (error) {
-    toast.error((error as Error).message);
-  } finally {
-    pickerBusy.value = false;
   }
 }
 
@@ -57,7 +44,7 @@ onMounted(async () => {
           </svg>
         </span>
         <span class="text-[12px] font-semibold">Vue Inspector</span>
-        <span class="font-mono text-[10px] text-muted">1.0.0</span>
+        <span class="font-mono text-[10px] text-muted">{{ version }}</span>
       </div>
       <span class="flex items-center gap-1 text-[10px]" :class="vue.detected ? 'text-success' : 'text-muted'">
         <span class="h-1.5 w-1.5 rounded-full" :class="vue.detected ? 'bg-vue' : 'bg-muted'" />
@@ -95,21 +82,6 @@ onMounted(async () => {
         <p class="text-[11px] font-medium">{{ vue.vue2 ? "Vue 2 is not supported" : "No Vue 3 app detected" }}</p>
         <p class="mt-0.5 text-[10px] text-muted">Reload the page after installing the extension, then reopen the panel.</p>
       </div>
-
-      <div class="flex items-center gap-1.5">
-        <Button variant="primary" size="sm" class="flex-1" :disabled="!vue.detected" @click="pick">
-          <Crosshair class="h-3.5 w-3.5" /> Inspect element
-        </Button>
-        <Button variant="secondary" size="sm" @click="load"><RefreshCw class="h-3.5 w-3.5" /> Refresh</Button>
-      </div>
-
-      <button
-        class="flex items-center justify-between rounded border border-outline-variant bg-surface-low px-2 py-1.5 text-left text-[10px] text-muted hover:border-primary/40"
-        @click="toast('Press F12, then choose the Vue Inspector tab', { duration: 2600 })"
-      >
-        <span>Open DevTools, then the <span class="font-mono text-on-surface">Vue Inspector</span> tab</span>
-        <span class="flex items-center gap-1 font-mono"><kbd class="rounded-sm border border-outline-variant bg-surface px-1">F12</kbd><ExternalLink class="h-3 w-3" /></span>
-      </button>
 
       <p class="truncate font-mono text-[9px] text-muted/70" :title="page.url">{{ page.url || "about:blank" }}</p>
     </div>

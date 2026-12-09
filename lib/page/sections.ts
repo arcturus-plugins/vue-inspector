@@ -14,6 +14,10 @@ import { emitEvent } from "@page/channel";
 
 const HIDDEN_KEYS = new Set(["__v_skip", "__v_isReactive", "__v_isReadonly", "__v_raw"]);
 
+function isVue2Instance(inst: any): boolean {
+  return !!inst && typeof inst === "object" && "$options" in inst && "$children" in inst && !("subTree" in inst);
+}
+
 function unwrap(value: unknown): unknown {
   let current: any = value;
   let guard = 0;

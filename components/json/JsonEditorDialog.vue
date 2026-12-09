@@ -2,6 +2,8 @@
 import { computed, ref, watch } from "vue";
 import { DialogContent, DialogOverlay, DialogPortal, DialogRoot, DialogTitle } from "reka-ui";
 import { Check, RotateCcw, Wand2, X } from "lucide-vue-next";
+import { AnimatePresence, motion } from "motion-v";
+import { popIn } from "@lib/motion";
 import { jsonStringify, safeParseJson } from "@lib/utils";
 import Button from "@ui/button/Button.vue";
 
@@ -62,12 +64,15 @@ function reset() {
 <template>
   <DialogRoot v-model:open="open">
     <DialogPortal>
-      <DialogOverlay class="fixed inset-0 z-[100] bg-black/45" />
+      <DialogOverlay as-child>
+        <motion.div class="fixed inset-0 z-[100] bg-black/45" :initial="{ opacity: 0 }" :animate="{ opacity: 1 }" :transition="{ duration: 0.12 }" />
+      </DialogOverlay>
       <DialogContent
         class="fixed left-1/2 top-1/2 z-[101] flex h-[min(72vh,560px)] w-[min(680px,92vw)] -translate-x-1/2 -translate-y-1/2 flex-col rounded-md border border-outline-variant bg-surface shadow-[0_18px_60px_rgba(0,0,0,0.35)] outline-none"
         @keydown.ctrl.enter.prevent="apply"
         @keydown.meta.enter.prevent="apply"
       >
+        <motion.div :variants="popIn" initial="initial" animate="animate" class="flex min-h-0 flex-1 flex-col">
         <header class="flex shrink-0 items-center justify-between border-b border-outline-variant px-3 py-2">
           <div class="flex min-w-0 items-baseline gap-2">
             <DialogTitle class="font-mono text-[12px] font-semibold text-on-surface">{{ title }}</DialogTitle>
@@ -97,6 +102,7 @@ function reset() {
             <Button variant="primary" size="xs" @click="apply"><Check class="h-3 w-3" /> Apply</Button>
           </div>
         </footer>
+        </motion.div>
       </DialogContent>
     </DialogPortal>
   </DialogRoot>

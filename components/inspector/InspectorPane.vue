@@ -1,7 +1,9 @@
 <script setup lang="ts">
 import { computed, ref } from "vue";
 import { Braces, Copy, Crosshair, Loader2, MousePointer2, RefreshCw } from "lucide-vue-next";
+import { AnimatePresence, motion } from "motion-v";
 import { toast } from "vue-sonner";
+import { tabSwitch } from "@lib/motion";
 import OverviewTab from "@components/inspector/OverviewTab.vue";
 import EventsTab from "@components/inspector/EventsTab.vue";
 import DomTab from "@components/inspector/DomTab.vue";
@@ -165,46 +167,57 @@ async function togglePicker() {
       </div>
 
       <template v-else>
-        <OverviewTab v-if="tab === 'overview'" :details="details" />
-        <ValueList
-          v-else-if="tab === 'props'"
-          :section="sectionData"
-          section-key="props"
-          empty-text="No props received"
-          @commit="commit"
-          @json="openRowJson"
-        />
-        <ValueList
-          v-else-if="tab === 'state'"
-          :section="sectionData"
-          section-key="state"
-          empty-text="No reactive state"
-          hint="Double-click a value to edit · computed and readonly values are locked"
-          allow-remove
-          allow-add
-          @commit="commit"
-          @json="openRowJson"
-        />
-        <ValueList
-          v-else-if="tab === 'attrs'"
-          :section="sectionData"
-          section-key="attrs"
-          empty-text="No attributes passed"
-          :hint="sectionData?.note || 'Attributes are read-only here.'"
-          @commit="commit"
-          @json="openRowJson"
-        />
-        <ValueList
-          v-else-if="tab === 'provide'"
-          :section="sectionData"
-          section-key="provide"
-          empty-text="Nothing provided or injected"
-          :hint="sectionData?.note || 'Values provided by this component are editable.'"
-          @commit="commit"
-          @json="openRowJson"
-        />
-        <EventsTab v-else-if="tab === 'events'" />
-        <DomTab v-else-if="tab === 'dom'" :details="details" />
+        <AnimatePresence mode="wait" :initial="false">
+          <motion.div
+            :key="tab"
+            :variants="tabSwitch"
+            initial="initial"
+            animate="animate"
+            exit="exit"
+            class="flex min-h-0 flex-1 flex-col"
+          >
+            <OverviewTab v-if="tab === 'overview'" :details="details" />
+            <ValueList
+              v-else-if="tab === 'props'"
+              :section="sectionData"
+              section-key="props"
+              empty-text="No props received"
+              @commit="commit"
+              @json="openRowJson"
+            />
+            <ValueList
+              v-else-if="tab === 'state'"
+              :section="sectionData"
+              section-key="state"
+              empty-text="No reactive state"
+              hint="Double-click a value to edit · computed and readonly values are locked"
+              allow-remove
+              allow-add
+              @commit="commit"
+              @json="openRowJson"
+            />
+            <ValueList
+              v-else-if="tab === 'attrs'"
+              :section="sectionData"
+              section-key="attrs"
+              empty-text="No attributes passed"
+              :hint="sectionData?.note || 'Attributes are read-only here.'"
+              @commit="commit"
+              @json="openRowJson"
+            />
+            <ValueList
+              v-else-if="tab === 'provide'"
+              :section="sectionData"
+              section-key="provide"
+              empty-text="Nothing provided or injected"
+              :hint="sectionData?.note || 'Values provided by this component are editable.'"
+              @commit="commit"
+              @json="openRowJson"
+            />
+            <EventsTab v-else-if="tab === 'events'" />
+            <DomTab v-else-if="tab === 'dom'" :details="details" />
+          </motion.div>
+        </AnimatePresence>
       </template>
     </template>
 

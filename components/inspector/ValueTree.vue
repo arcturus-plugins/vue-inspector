@@ -1,7 +1,9 @@
 <script setup lang="ts">
 import { computed, nextTick, ref } from "vue";
 import { Braces, ChevronRight, Trash2 } from "lucide-vue-next";
+import { AnimatePresence, motion } from "motion-v";
 import { cx, jsonStringify, previewOf, safeParseJson } from "@lib/utils";
+import { collapse } from "@lib/motion";
 import type { ValueKind } from "@lib/types";
 
 const props = withDefaults(
@@ -301,28 +303,47 @@ function onKeydown(event: KeyboardEvent) {
       </span>
     </div>
 
-    <div v-if="container && expanded" class="relative">
-      <div class="absolute bottom-0 top-0 w-px bg-outline-variant" :style="{ left: `${14 + depth * 12}px` }" />
-      <ValueTree
-        v-for="child in children"
-        :key="child.key"
-        :label="child.label"
-        :value="child.value"
-        :kind="child.kind"
-        :path="child.path"
-        :depth="depth + 1"
-        :editable="isComponent ? false : editable"
-        :allow-remove="allowRemove && editable && !isComponent"
-        :source="source"
-        @commit="(path, value, remove) => emit('commit', path, value, remove)"
-        @json="(path, value) => emit('json', path, value)"
-      />
-    </div>
+    <AnimatePresence :initial="false">
+      <motion.div
+        v-if="container && expanded"
+        :key="`c-${path.join('.')}`"
+        :variants="collapse"
+        initial="initial"
+        animate="animate"
+        exit="exit"
+        class="relative overflow-hidden"
+      >
+        <div class="absolute bottom-0 top-0 w-px bg-outline-variant" :style="{ left: `${14 + depth * 12}px` }" />
+        <ValueTree
+          v-for="child in children"
+          :key="child.key"
+          :label="child.label"
+          :value="child.value"
+          :kind="child.kind"
+          :path="child.path"
+          :depth="depth + 1"
+          :editable="isComponent ? false : editable"
+          :allow-remove="allowRemove && editable && !isComponent"
+          :source="source"
+          @commit="(path, value, remove) => emit('commit', path, value, remove)"
+          @json="(path, value) => emit('json', path, value)"
+        />
+      </motion.div>
+    </AnimatePresence>
 
-    <pre
-      v-if="isFunction && expanded"
-      class="my-1 max-h-64 overflow-auto whitespace-pre-wrap break-words rounded-sm border border-outline-variant bg-surface-low px-2 py-1.5 font-mono text-[11px] leading-[16px] text-on-surface/85"
-      :style="{ marginLeft: `${8 + depth * 12 + 18}px` }"
-    >{{ fnSrc }}</pre>
+    <AnimatePresence :initial="false">
+      <motion.div
+        v-if="isFunction && expanded"
+        key="src"
+        :variants="collapse"
+        initial="initial"
+        animate="animate"
+        exit="exit"
+        class="my-1 overflow-hidden"
+        :style="{ marginLeft: `${8 + depth * 12 + 18}px` }"
+      >
+        <pre class="max-h-64 overflow-auto whitespace-pre-wrap break-words rounded-sm border border-outline-variant bg-surface-low px-2 py-1.5 font-mono text-[11px] leading-[16px] text-on-surface/85">{{ fnSrc }}</pre>
+      </motion.div>
+    </AnimatePresence>
   </div>
 </template>

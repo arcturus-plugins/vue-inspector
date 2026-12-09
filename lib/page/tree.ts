@@ -12,6 +12,32 @@ export interface AppEntry {
 
 const BUILTINS = new Set(["KeepAlive", "Suspense", "Transition", "TransitionGroup", "BaseTransition", "Teleport"]);
 
+/** A Vue 2 public instance exposes `$options` / `$children` but no internal `subTree`. */
+export function isVue2Instance(inst: any): boolean {
+  return !!inst && typeof inst === "object" && "$options" in inst && "$children" in inst && !("subTree" in inst);
+}
+
+function vue2Options(vm: any): Record<string, any> {
+  return (vm && vm.$options) || {};
+}
+
+/** Component label resolved the way Vue 2 devtools does: options name, tag, or inferred prop. */
+function vue2Name(vm: any): string {
+  const opts = vue2Options(vm);
+  return opts.name || opts._componentTag || opts._propName || "";
+}
+
+function vue2File(vm: any): string {
+  const file = vue2Options(vm).__file;
+  return typeof file === "string" ? file : "";
+}
+
+/** Root DOM node owned by a Vue 2 instance (comments count as a fragment anchor). */
+function vue2Element(vm: any): Element | null {
+  const el = vm?.$el as Node | undefined;
+  return el && el.nodeType === 1 ? (el as Element) : null;
+}
+
 const instances = new Map<number, any>();
 const instanceUids = new WeakMap<object, number>();
 const appByInstance = new WeakMap<object, AppEntry>();
@@ -75,10 +101,16 @@ function deepFirstElement(vnode: any, guard = 0): Element | null {
 }
 
 function indexElements(inst: any, uid: number, depth: number) {
-  let els = topElements(inst?.subTree);
-  if (!els.length) {
-    const first = deepFirstElement(inst?.subTree);
-    if (first) els = [first];
+  let els: Element[] = [];
+  if (isVue2Instance(inst)) {
+    const own = vue2Element(inst);
+    if (own) els = [own];
+  } else {
+    els = topElements(inst?.subTree);
+    if (!els.length) {
+      const first = deepFirstElement(inst?.subTree);
+      if (first) els = [first];
+    }
   }
   if (!els.length) return;
   rootElsByUid.set(uid, els);
@@ -103,6 +135,11 @@ export function resolveElementUid(target: Element): number {
     const direct = (node as any).__vueParentComponent;
     if (direct) {
       const uid = instanceUids.get(direct);
+      if (uid) return uid;
+    }
+    const legacy = (node as any).__vue__;
+    if (legacy) {
+      const uid = instanceUids.get(legacy);
       if (uid) return uid;
     }
     node = node.parentElement;
@@ -153,6 +190,7 @@ export function nameOf(type: any): string {
 }
 
 export function fileOf(inst: any): string {
+  if (isVue2Instance(inst)) return vue2File(inst);
   const type = inst?.type || inst?.$options;
   const file = type?.__file || type?.$options?.__file || "";
   return typeof file === "string" ? file : "";
@@ -160,6 +198,12 @@ export function fileOf(inst: any): string {
 
 /** Production builds minify names away; fall back to the host tag. */
 export function displayNameOf(inst: any): string {
+  if (isVue2Instance(inst)) {
+    const name = vue2Name(inst);
+    if (name) return name;
+    const el = vue2Element(inst);
+    return el ? el.tagName.toLowerCase() : "Anonymous";
+  }
   const name = nameOf(inst?.type);
   if (name !== "Anonymous") return name;
   const tag = firstElement(inst)?.tagName;
@@ -195,6 +239,10 @@ export function ensureUid(inst: any, app: AppEntry | null): number {
  * lets the listener wrapper skip an event the emitter patch already recorded.
  */
 function patchEmit(inst: any, uid: number) {
+  if (isVue2Instance(inst)) {
+    patchVue2Emit(inst, uid);
+    return;
+  }
   if (!inst.__vi_emit_patched && typeof inst.emit === "function") {
     inst.__vi_emit_patched = true;
     const original = inst.emit;
@@ -221,7 +269,7 @@ function recordEmit(inst: any, uid: number, event: string, args: unknown[]) {
     queueEmit({
       appId: app?.id || "",
       uid,
-      name: nameOf(inst.type),
+      name: displayNameOf(inst),
       event,
       args: args.slice(0, 4).map((arg) => toSerializable(arg)),
     });
@@ -231,6 +279,50 @@ function recordEmit(inst: any, uid: number, event: string, args: unknown[]) {
 }
 
 const LISTENER = /^on[^a-z]/;
+
+/** Vue 2: wrap `$emit` and the parent listeners kept on `vm.$listeners`. */
+function wrapVue2Listener(vm: any, uid: number, event: string, listener: any): any {
+  const wrapOne = (handler: any) => {
+    if (typeof handler !== "function" || handler.__vi_wrapped) return handler;
+    const wrapped = function (this: any, ...args: any[]) {
+      try {
+        recordEmit(vm, uid, event, args);
+      } catch {
+        /* never break the app because of inspection */
+      }
+      return handler.apply(this, args);
+    };
+    (wrapped as any).__vi_wrapped = true;
+    return wrapped;
+  };
+  if (Array.isArray(listener)) return listener.map(wrapOne);
+  return wrapOne(listener);
+}
+
+function patchVue2Emit(vm: any, uid: number) {
+  if (!vm.__vi_emit_patched && typeof vm.$emit === "function") {
+    vm.__vi_emit_patched = true;
+    const original = vm.$emit.bind(vm);
+    vm.$emit = function (this: any, event: string, ...args: any[]) {
+      try {
+        recordEmit(vm, uid, String(event), args);
+      } catch {
+        /* never break the app because of inspection */
+      }
+      return original(event, ...args);
+    };
+  }
+  const listeners = vm.$listeners;
+  if (listeners && typeof listeners === "object") {
+    for (const event of Object.keys(listeners)) {
+      try {
+        listeners[event] = wrapVue2Listener(vm, uid, event, listeners[event]);
+      } catch {
+        /* a frozen listener map just keeps its original handlers */
+      }
+    }
+  }
+}
 
 /** `onUpdate:modelValue` → `update:modelValue`, `onClick` → `click`. */
 function eventOfListener(key: string): string {
@@ -306,7 +398,7 @@ export function appOfInstance(inst: any): AppEntry | null {
   while (node && guard++ < 200) {
     const found = appByInstance.get(node);
     if (found) return found;
-    node = node.parent;
+    node = node.parent || node.$parent;
   }
   // fall back to the app whose root contains this instance
   for (const entry of apps) {
@@ -316,7 +408,7 @@ export function appOfInstance(inst: any): AppEntry | null {
 }
 
 function containerLabel(app: any): string {
-  const container = app?._container as Element | undefined;
+  const container = (app?._container as Element | undefined) || (app?.$el as Element | undefined);
   if (!container) return "";
   if (container.id) return `#${container.id}`;
   return `<${container.tagName.toLowerCase()}>`;
@@ -327,7 +419,7 @@ function rootInstanceOf(app: any): any {
 }
 
 function appKey(app: any): string {
-  const el = app?._container as Element | undefined;
+  const el = (app?._container as Element | undefined) || (app?.$el as Element | undefined);
   if (!el) return "app";
   if (el.id) return el.id;
   const tag = (el.tagName || "div").toLowerCase();
@@ -384,7 +476,15 @@ export function detectApps(force = false): AppEntry[] {
   // inside open shadow roots, and a page can host several apps at once.
   const scanned = scanDocument();
   for (const app of scanned.vue3) found.push(app);
-  const legacy: any = scanned.vue2[0] || null;
+
+  // Vue 2 mounts one root instance per application; every component root carries
+  // its own `__vue__`, so collapse them onto `$root` and dedupe by reference.
+  const vue2Roots = new Map<object, any>();
+  for (const vm of scanned.vue2) {
+    if (!vm) continue;
+    const root = vm.$root || vm;
+    if (!vue2Roots.has(root)) vue2Roots.set(root, root);
+  }
 
   const unique: any[] = [];
   for (const app of found) {
@@ -412,14 +512,19 @@ export function detectApps(force = false): AppEntry[] {
     next.push(entry);
   });
 
-  // Vue 2 fallback: only used to report an unsupported runtime.
-  if (!next.length && legacy) {
-    const root = legacy.$root || legacy;
+  for (const root of vue2Roots.values()) {
+    const el = root.$el as Element | undefined;
+    if (el && !el.isConnected) continue;
     let entry = entryByApp.get(root);
     if (!entry) {
-      entry = { id: "a1-vue2", app: root, root, vue2: true };
+      const key = appKey(root);
+      let id = `a-${key}`;
+      let n = 1;
+      while (usedIds.has(id)) id = `a-${key}-${++n}`;
+      entry = { id, app: root, root, vue2: true };
       entryByApp.set(root, entry);
     }
+    usedIds.add(entry.id);
     next.push(entry);
   }
 
@@ -450,6 +555,7 @@ export function vueVersion(): string {
  * what they actually use.
  */
 export function apiModeOf(entry: AppEntry): "composition" | "options" | "mixed" | "unknown" {
+  if (entry.vue2) return "options";
   const root = entry.root;
   if (!root) return "unknown";
   let composition = 0;
@@ -486,6 +592,10 @@ export function apiModeOf(entry: AppEntry): "composition" | "options" | "mixed" 
 }
 
 export function appNameOf(entry: AppEntry): string {
+  if (entry.vue2) {
+    const name = vue2Name(entry.root);
+    return name || "App";
+  }
   const type = entry.root?.type || entry.app?._component;
   const name = nameOf(type);
   return name === "Anonymous" ? "App" : name;
@@ -494,6 +604,13 @@ export function appNameOf(entry: AppEntry): string {
 function pushNode(out: TreeNode[], seen: Set<number>, inst: any, app: AppEntry, parent: number, depth: number, inactive = false): TreeNode {
   const uid = ensureUid(inst, app);
   const name = displayNameOf(inst);
+  const propCount = isVue2Instance(inst)
+    ? inst.$props
+      ? Object.keys(inst.$props).length
+      : 0
+    : inst.props
+      ? Object.keys(inst.props).length
+      : 0;
   const node: TreeNode = {
     uid,
     appId: app.id,
@@ -502,7 +619,7 @@ function pushNode(out: TreeNode[], seen: Set<number>, inst: any, app: AppEntry, 
     name,
     file: fileOf(inst),
     children: 0,
-    props: inst.props ? Object.keys(inst.props).length : 0,
+    props: propCount,
     inactive: inactive || undefined,
     builtin: BUILTINS.has(name) || undefined,
   };
@@ -542,12 +659,28 @@ function walkVNode(vnode: any, app: AppEntry, parent: number, depth: number, out
   return count;
 }
 
+/** Walks a Vue 2 instance through its public `$children` chain. */
+function walkVue2(vm: any, app: AppEntry, parent: number, depth: number, out: TreeNode[], seen: Set<number>, inactive = false): number {
+  const existing = instanceUids.get(vm);
+  if (existing && seen.has(existing)) return 0;
+  const node = pushNode(out, seen, vm, app, parent, depth, inactive);
+  const children = Array.isArray(vm.$children) ? vm.$children : [];
+  for (const child of children) walkVue2(child, app, node.uid, depth + 1, out, seen, inactive);
+  node.children = children.length;
+  return 1;
+}
+
 /** Builds a flat, depth-annotated component tree for one app. */
 export function buildTree(app: AppEntry): TreeNode[] {
   const out: TreeNode[] = [];
   const seen = new Set<number>();
-  if (app.vue2 || !app.root) return out;
+  if (!app.root) return out;
 
+  if (app.vue2) {
+    const rootNode = pushNode(out, seen, app.root, app, 0, 0);
+    rootNode.name = appNameOf(app);
+    walkVue2(app.root, app, rootNode.uid, 1, out, seen);
+  } else {
   const rootNode = pushNode(out, seen, app.root, app, 0, 0);
   rootNode.name = appNameOf(app);
   rootNode.children = walkVNode(app.root.subTree, app, rootNode.uid, 1, out, seen);
@@ -564,6 +697,7 @@ export function buildTree(app: AppEntry): TreeNode[] {
       if (uid && seen.has(uid)) continue;
       walkVNode(cachedVNode, app, node.uid, node.depth + 1, out, seen, true);
     }
+  }
   }
 
   // propagate child counts for nodes that were registered without walking (kept for safety)
@@ -609,8 +743,18 @@ function countInstances(vnode: any, seen: Set<object>, guard = 0): number {
   return total;
 }
 
+function countVue2(vm: any, seen: Set<object>, guard = 0): number {
+  if (!vm || guard > 500) return 0;
+  if (seen.has(vm)) return 0;
+  seen.add(vm);
+  let total = 1;
+  for (const child of Array.isArray(vm.$children) ? vm.$children : []) total += countVue2(child, seen, guard + 1);
+  return total;
+}
+
 export function countComponentsFast(app: AppEntry): number {
-  if (app.vue2 || !app.root) return 0;
+  if (!app.root) return 0;
+  if (app.vue2) return countVue2(app.root, new Set([app.root]));
   return 1 + countInstances(app.root.subTree, new Set([app.root]));
 }
 
@@ -622,17 +766,19 @@ export function listApps(): AppInfo[] {
     } catch {
       components = 0;
     }
+    const globalProps = entry.app?.config?.globalProperties;
+    const root: any = entry.root;
     return {
       id: entry.id,
       name: appNameOf(entry),
       mount: containerLabel(entry.app),
-      version: entry.app?.version || vueVersion() || "3.x",
+      version: entry.app?.version || root?.$options?._base?.version || vueVersion() || (entry.vue2 ? "2.x" : "3.x"),
       api: apiModeOf(entry),
       components,
-      pinia: !!entry.app?.config?.globalProperties?.$pinia,
-      router: !!entry.app?.config?.globalProperties?.$router,
-      piniaVersion: entry.app?.config?.globalProperties?.$pinia?.version,
-      routerVersion: entry.app?.config?.globalProperties?.$router?.version,
+      pinia: !!globalProps?.$pinia,
+      router: entry.vue2 ? !!root?.$router : !!globalProps?.$router,
+      piniaVersion: globalProps?.$pinia?.version,
+      routerVersion: globalProps?.$router?.version || root?.$router?.version,
       updatedAt: Date.now(),
     };
   });
@@ -663,6 +809,7 @@ export function findAppByRoot(inst: any): AppEntry | null {
 export function elementOf(uid: number): Element | null {
   const inst = instances.get(uid);
   if (!inst) return null;
+  if (isVue2Instance(inst)) return vue2Element(inst);
   const roots = topElements(inst.subTree);
   if (roots.length) return roots[0] || null;
   const deep = deepFirstElement(inst.subTree);

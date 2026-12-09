@@ -13,14 +13,14 @@ const open = defineModel<boolean>("open", { default: false });
     <DialogPortal>
       <DialogOverlay class="fixed inset-0 z-[100] bg-black/40" />
       <DialogContent
-        class="fixed left-1/2 top-1/2 z-[101] w-[min(460px,92vw)] -translate-x-1/2 -translate-y-1/2 rounded-md border border-outline-variant bg-surface shadow-[0_18px_60px_rgba(0,0,0,0.35)] outline-none"
+        class="fixed left-1/2 top-1/2 z-[101] flex max-h-[calc(100%_-_1.5rem)] w-[min(460px,92vw)] -translate-x-1/2 -translate-y-1/2 flex-col overflow-hidden rounded-md border border-outline-variant bg-surface shadow-[0_18px_60px_rgba(0,0,0,0.35)] outline-none"
       >
-        <header class="flex items-center justify-between border-b border-outline-variant px-3 py-2">
+        <header class="flex shrink-0 items-center justify-between border-b border-outline-variant px-3 py-2">
           <DialogTitle class="text-[12px] font-semibold">Settings</DialogTitle>
           <button class="text-[11px] text-muted hover:text-on-surface" @click="open = false">Close</button>
         </header>
 
-        <div class="divide-y divide-outline-variant">
+        <div class="min-h-0 flex-1 divide-y divide-outline-variant overflow-y-auto">
           <section class="flex items-center justify-between px-3 py-3">
             <div>
               <p class="text-[12px] font-medium">Appearance</p>

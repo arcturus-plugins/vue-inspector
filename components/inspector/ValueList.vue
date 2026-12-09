@@ -3,6 +3,7 @@ import { ref } from "vue";
 import { Plus } from "lucide-vue-next";
 import type { SectionData } from "@lib/types";
 import ValueTree from "@components/inspector/ValueTree.vue";
+import Reveal from "@ui/motion/Reveal.vue";
 
 const props = withDefaults(
   defineProps<{
@@ -48,22 +49,22 @@ function submitAdd() {
     </div>
 
     <template v-if="section && section.entries.length">
-      <ValueTree
-        v-for="entry in section.entries"
-        :key="entry.key"
-        :label="entry.key"
-        :value="entry.value"
-        :kind="entry.kind"
-        :path="[entry.key]"
-        :type-label="entry.type"
-        :preview="entry.preview"
-        :editable="entry.editable"
-        :source="entry.source"
-        :rx="entry.rx"
-        :allow-remove="allowRemove && entry.editable"
-        @commit="(path, value, remove) => emit('commit', sectionKey, path, value, remove)"
-        @json="(path, value) => emit('json', sectionKey, path, value)"
-      />
+      <Reveal v-for="(entry, index) in section.entries" :key="entry.key" :index="index">
+        <ValueTree
+          :label="entry.key"
+          :value="entry.value"
+          :kind="entry.kind"
+          :path="[entry.key]"
+          :type-label="entry.type"
+          :preview="entry.preview"
+          :editable="entry.editable"
+          :source="entry.source"
+          :rx="entry.rx"
+          :allow-remove="allowRemove && entry.editable"
+          @commit="(path, value, remove) => emit('commit', sectionKey, path, value, remove)"
+          @json="(path, value) => emit('json', sectionKey, path, value)"
+        />
+      </Reveal>
     </template>
     <div v-else class="flex flex-1 flex-col items-center justify-center gap-1 p-8 text-center">
       <p class="font-mono text-[12px] text-muted">{{ emptyText }}</p>

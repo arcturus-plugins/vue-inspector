@@ -2,6 +2,8 @@
 import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import { Toaster } from "vue-sonner";
 import { Loader2, X } from "lucide-vue-next";
+import { AnimatePresence, MotionConfig, motion } from "motion-v";
+import { tabSwitch } from "@lib/motion";
 import Toolbar from "@components/app/Toolbar.vue";
 import ComponentTree from "@components/tree/ComponentTree.vue";
 import InspectorPane from "@components/inspector/InspectorPane.vue";
@@ -150,8 +152,9 @@ watch(appId, async () => {
 </script>
 
 <template>
-  <div class="flex h-full flex-col overflow-hidden bg-surface text-on-surface" :class="resizing && 'select-none'">
-    <Toolbar />
+  <MotionConfig reduced-motion="user">
+    <div class="flex h-full flex-col overflow-hidden bg-surface text-on-surface" :class="resizing && 'select-none'">
+      <Toolbar />
 
     <div
       v-if="pickerActive"
@@ -172,39 +175,50 @@ watch(appId, async () => {
         <Loader2 class="h-3.5 w-3.5 animate-spin" /> Connecting to the page runtime…
       </div>
 
-      <template v-else-if="activeModule === 'overview'">
-        <OverviewView />
-      </template>
+      <AnimatePresence v-else mode="wait" :initial="false">
+        <motion.div
+          :key="activeModule"
+          :variants="tabSwitch"
+          initial="initial"
+          animate="animate"
+          exit="exit"
+          class="flex min-h-0 min-w-0 flex-1"
+        >
+          <template v-if="activeModule === 'overview'">
+            <OverviewView />
+          </template>
 
-      <template v-else-if="activeModule === 'components'">
-        <NoVue v-if="showNoVue" :kind="noVueKind" />
-        <template v-else>
-          <ComponentTree :width="treeWidth" />
-          <div
-            class="group relative -ml-px w-[5px] shrink-0 cursor-col-resize"
-            role="separator"
-            aria-orientation="vertical"
-            :aria-valuenow="treeWidth"
-            title="Drag to resize · double-click to reset"
-            @pointerdown="startResize"
-            @dblclick="resetTreeWidth"
-          >
-            <div
-              class="absolute inset-y-0 left-[2px] w-px transition-colors duration-100"
-              :class="resizing ? 'bg-primary' : 'bg-outline-variant group-hover:bg-primary/70'"
-            />
-          </div>
-          <InspectorPane />
-        </template>
-      </template>
+          <template v-else-if="activeModule === 'components'">
+            <NoVue v-if="showNoVue" :kind="noVueKind" />
+            <template v-else>
+              <ComponentTree :width="treeWidth" />
+              <div
+                class="group relative -ml-px w-[5px] shrink-0 cursor-col-resize"
+                role="separator"
+                aria-orientation="vertical"
+                :aria-valuenow="treeWidth"
+                title="Drag to resize · double-click to reset"
+                @pointerdown="startResize"
+                @dblclick="resetTreeWidth"
+              >
+                <div
+                  class="absolute inset-y-0 left-[2px] w-px transition-colors duration-100"
+                  :class="resizing ? 'bg-primary' : 'bg-outline-variant group-hover:bg-primary/70'"
+                />
+              </div>
+              <InspectorPane />
+            </template>
+          </template>
 
-      <template v-else-if="activeModule === 'pinia'">
-        <PiniaView />
-      </template>
+          <template v-else-if="activeModule === 'pinia'">
+            <PiniaView />
+          </template>
 
-      <template v-else>
-        <RouterView />
-      </template>
+          <template v-else>
+            <RouterView />
+          </template>
+        </motion.div>
+      </AnimatePresence>
     </main>
 
     <div
@@ -221,5 +235,6 @@ watch(appId, async () => {
       :toast-options="{ style: { fontSize: '12px', fontFamily: 'inherit' } }"
       :visible-toasts="3"
     />
-  </div>
+    </div>
+  </MotionConfig>
 </template>

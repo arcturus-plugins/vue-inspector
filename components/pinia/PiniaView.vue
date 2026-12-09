@@ -4,6 +4,7 @@ import { Boxes, Play, Search, X } from "lucide-vue-next";
 import ValueList from "@components/inspector/ValueList.vue";
 import JsonEditorDialog from "@components/json/JsonEditorDialog.vue";
 import Button from "@ui/button/Button.vue";
+import Reveal from "@ui/motion/Reveal.vue";
 import {
   callAction,
   loadStore,
@@ -78,21 +79,21 @@ async function run(action: string) {
       </div>
 
       <nav class="flex-1 overflow-y-auto p-1">
-        <button
-          v-for="store in filtered"
-          :key="`${store.appId}-${store.id}`"
-          type="button"
-          :class="
-            cx(
-              'flex h-8 w-full items-center justify-between rounded-sm px-2 text-left font-mono text-[12px] transition-colors duration-100',
-              store.id === storeId ? 'bg-container-high text-on-surface' : 'text-muted hover:bg-surface-dim hover:text-on-surface',
-            )
-          "
-          @click="loadStore(store.id, store.appId)"
-        >
-          <span class="truncate">{{ store.name }}</span>
-          <span class="ml-1 shrink-0 font-mono text-[10px] text-muted num">{{ store.stateCount }}</span>
-        </button>
+        <Reveal v-for="(store, index) in filtered" :key="`${store.appId}-${store.id}`" :index="index">
+          <button
+            type="button"
+            :class="
+              cx(
+                'flex h-8 w-full items-center justify-between rounded-sm px-2 text-left font-mono text-[12px] transition-colors duration-100',
+                store.id === storeId ? 'bg-container-high text-on-surface' : 'text-muted hover:bg-surface-dim hover:text-on-surface',
+              )
+            "
+            @click="loadStore(store.id, store.appId)"
+          >
+            <span class="truncate">{{ store.name }}</span>
+            <span class="ml-1 shrink-0 font-mono text-[10px] text-muted num">{{ store.stateCount }}</span>
+          </button>
+        </Reveal>
 
         <div v-if="!filtered.length" class="px-2 py-6 text-center text-[11px] text-muted">
           {{ storesLoading ? "Reading stores…" : "No Pinia store" }}

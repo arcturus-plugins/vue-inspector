@@ -1,6 +1,8 @@
 <script setup lang="ts">
 import { computed } from "vue";
+import { AnimatePresence, motion } from "motion-v";
 import type { EmitRecord } from "@lib/types";
+import { fadeUp, stagger } from "@lib/motion";
 import { formatTime, jsonStringify } from "@lib/utils";
 import { details, eventsForComponent, selectedUid } from "@composables/useInspector";
 
@@ -16,16 +18,26 @@ function argsPreview(record: EmitRecord): string {
 <template>
   <div class="flex min-h-0 flex-1 flex-col overflow-y-auto">
     <div v-if="records.length" class="divide-y divide-outline-variant">
-      <div v-for="record in records" :key="record.id" class="flex items-start gap-3 px-3 py-1.5 hover:bg-surface-dim">
-        <span class="w-20 shrink-0 font-mono text-[10px] text-muted num">{{ formatTime(record.time) }}</span>
-        <div class="min-w-0 flex-1">
-          <p class="font-mono text-[12px] text-on-surface">
-            <span class="text-syntax-boolean">emit</span>
-            <span class="text-muted">(</span><span class="text-syntax-string">"{{ record.event }}"</span><span class="text-muted">)</span>
-          </p>
-          <pre class="mt-0.5 overflow-hidden text-ellipsis whitespace-pre-wrap break-all font-mono text-[10px] text-muted">{{ argsPreview(record) }}</pre>
-        </div>
-      </div>
+      <AnimatePresence :initial="false">
+        <motion.div
+          v-for="(record, index) in records"
+          :key="record.id"
+          :variants="fadeUp"
+          initial="initial"
+          animate="animate"
+          :transition="{ delay: stagger(index, 0, 0) }"
+          class="flex items-start gap-3 px-3 py-1.5 hover:bg-surface-dim"
+        >
+          <span class="w-20 shrink-0 font-mono text-[10px] text-muted num">{{ formatTime(record.time) }}</span>
+          <div class="min-w-0 flex-1">
+            <p class="font-mono text-[12px] text-on-surface">
+              <span class="text-syntax-boolean">emit</span>
+              <span class="text-muted">(</span><span class="text-syntax-string">"{{ record.event }}"</span><span class="text-muted">)</span>
+            </p>
+            <pre class="mt-0.5 overflow-hidden text-ellipsis whitespace-pre-wrap break-all font-mono text-[10px] text-muted">{{ argsPreview(record) }}</pre>
+          </div>
+        </motion.div>
+      </AnimatePresence>
     </div>
     <div v-else class="flex flex-1 flex-col items-center justify-center gap-2 p-8 text-center">
       <p class="font-mono text-[12px] text-muted">No emits recorded yet</p>

@@ -34,6 +34,11 @@ export function firstElement(vnode: any, depth = 0): Element | null {
 
 export function elementOfInstance(inst: any): Element | null {
   if (!inst) return null;
+  // Vue 2 public instance: the root element hangs straight off `$el`.
+  if ("$options" in inst && "$children" in inst && !("subTree" in inst)) {
+    const el = inst.$el as Node | undefined;
+    return el && el.nodeType === 1 ? (el as Element) : null;
+  }
   const candidates = [firstElement(inst.subTree), inst.vnode?.el, inst.el];
   for (const candidate of candidates) {
     if (candidate && candidate.nodeType === 1) return candidate as Element;
@@ -81,6 +86,8 @@ export function instanceFromElement(el: Element | null): any {
   while (node && guard++ < 80) {
     const inst = (node as any).__vueParentComponent;
     if (inst) return inst;
+    const legacy = (node as any).__vue__;
+    if (legacy) return legacy;
     node = node.parentElement;
   }
   return null;

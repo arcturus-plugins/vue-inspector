@@ -13,7 +13,7 @@ const props = withDefaults(
 );
 
 const base =
-  "inline-flex items-center justify-center gap-1.5 rounded font-medium whitespace-nowrap select-none transition-colors duration-100 focus-ring disabled:opacity-45 disabled:pointer-events-none";
+  "inline-flex items-center justify-center gap-1.5 rounded font-medium whitespace-nowrap select-none transition-[color,background-color,border-color,transform,box-shadow] duration-100 active:scale-[0.97] focus-ring disabled:opacity-45 disabled:pointer-events-none";
 
 const variants: Record<string, string> = {
   primary: "bg-primary text-on-primary hover:opacity-90",

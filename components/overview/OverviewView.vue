@@ -2,6 +2,7 @@
 import { computed } from "vue";
 import { Activity, ArrowRight, Boxes, Cpu, Route, Zap } from "lucide-vue-next";
 import Button from "@ui/button/Button.vue";
+import Reveal from "@ui/motion/Reveal.vue";
 import { activeModule, apps, componentCount, latency, loadRouter, loadStores, page, refreshApps, refreshTree, tree, vue } from "@composables/useInspector";
 
 const app = computed(() => apps.value[0] || null);
@@ -110,27 +111,35 @@ async function rescan() {
       </div>
 
       <div class="grid gap-2 sm:grid-cols-3">
-        <button class="flex flex-col gap-1 rounded border border-outline-variant bg-surface-low p-2.5 text-left hover:border-primary/40" @click="jump('components')">
-          <Boxes class="h-4 w-4 text-muted" />
-          <span class="text-[12px] font-medium">Component tree</span>
-          <span class="text-[10px] text-muted">Props, state, provide/inject and emits.</span>
-        </button>
-        <button class="flex flex-col gap-1 rounded border border-outline-variant bg-surface-low p-2.5 text-left hover:border-primary/40" @click="jump('pinia')">
-          <Cpu class="h-4 w-4 text-muted" />
-          <span class="text-[12px] font-medium">Pinia stores</span>
-          <span class="text-[10px] text-muted">Mutate state, inspect getters, run actions.</span>
-        </button>
-        <button class="flex flex-col gap-1 rounded border border-outline-variant bg-surface-low p-2.5 text-left hover:border-primary/40" @click="jump('router')">
-          <Route class="h-4 w-4 text-muted" />
-          <span class="text-[12px] font-medium">Vue Router</span>
-          <span class="text-[10px] text-muted">Routes, current route and navigation.</span>
-        </button>
+        <Reveal :index="0" class="flex">
+          <button class="flex w-full flex-col gap-1 rounded border border-outline-variant bg-surface-low p-2.5 text-left hover:border-primary/40" @click="jump('components')">
+            <Boxes class="h-4 w-4 text-muted" />
+            <span class="text-[12px] font-medium">Component tree</span>
+            <span class="text-[10px] text-muted">Props, state, provide/inject and emits.</span>
+          </button>
+        </Reveal>
+        <Reveal :index="1" class="flex">
+          <button class="flex w-full flex-col gap-1 rounded border border-outline-variant bg-surface-low p-2.5 text-left hover:border-primary/40" @click="jump('pinia')">
+            <Cpu class="h-4 w-4 text-muted" />
+            <span class="text-[12px] font-medium">Pinia stores</span>
+            <span class="text-[10px] text-muted">Mutate state, inspect getters, run actions.</span>
+          </button>
+        </Reveal>
+        <Reveal :index="2" class="flex">
+          <button class="flex w-full flex-col gap-1 rounded border border-outline-variant bg-surface-low p-2.5 text-left hover:border-primary/40" @click="jump('router')">
+            <Route class="h-4 w-4 text-muted" />
+            <span class="text-[12px] font-medium">Vue Router</span>
+            <span class="text-[10px] text-muted">Routes, current route and navigation.</span>
+          </button>
+        </Reveal>
       </div>
 
-      <div class="flex items-center gap-2 rounded border border-outline-variant bg-surface-low px-3 py-2 text-[11px] text-muted">
-        <Activity class="h-3.5 w-3.5 text-vue" />
-        Live updates stream from the page through a batched bridge; the tree refreshes only when the DOM structure changes.
-      </div>
+      <Reveal :index="3">
+        <div class="flex items-center gap-2 rounded border border-outline-variant bg-surface-low px-3 py-2 text-[11px] text-muted">
+          <Activity class="h-3.5 w-3.5 text-vue" />
+          Live updates stream from the page through a batched bridge; the tree refreshes only when the DOM structure changes.
+        </div>
+      </Reveal>
     </div>
   </section>
 </template>

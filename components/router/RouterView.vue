@@ -2,6 +2,7 @@
 import { computed, ref, watch } from "vue";
 import { ArrowLeft, ArrowRight, CornerDownRight, Route, Search } from "lucide-vue-next";
 import Button from "@ui/button/Button.vue";
+import Reveal from "@ui/motion/Reveal.vue";
 import { jsonStringify } from "@lib/utils";
 import {
   appId,
@@ -60,21 +61,21 @@ async function go() {
         </div>
       </div>
       <nav class="flex-1 overflow-y-auto p-1">
-        <button
-          v-for="route in routes"
-          :key="route.path"
-          type="button"
-          class="flex h-7 w-full items-center gap-1.5 rounded-sm pr-1.5 text-left font-mono text-[11px] transition-colors duration-100"
-          :class="route.matched ? 'bg-container-high text-on-surface' : 'text-muted hover:bg-surface-dim hover:text-on-surface'"
-          :style="{ paddingLeft: `${6 + Math.min(route.depth, 5) * 10}px` }"
-          :title="route.name ? `${route.path} · ${route.name}` : route.path"
-          @click="target = route.path"
-          @dblclick="navigate(route.path)"
-        >
-          <span class="min-w-0 flex-1 truncate">{{ route.path }}</span>
-          <span v-if="route.redirect" class="shrink-0 text-[9px] text-muted">↪</span>
-          <span v-if="route.matched" class="h-1.5 w-1.5 shrink-0 rounded-full bg-vue" />
-        </button>
+        <Reveal v-for="(route, index) in routes" :key="route.path" :index="index">
+          <button
+            type="button"
+            class="flex h-7 w-full items-center gap-1.5 rounded-sm pr-1.5 text-left font-mono text-[11px] transition-colors duration-100"
+            :class="route.matched ? 'bg-container-high text-on-surface' : 'text-muted hover:bg-surface-dim hover:text-on-surface'"
+            :style="{ paddingLeft: `${6 + Math.min(route.depth, 5) * 10}px` }"
+            :title="route.name ? `${route.path} · ${route.name}` : route.path"
+            @click="target = route.path"
+            @dblclick="navigate(route.path)"
+          >
+            <span class="min-w-0 flex-1 truncate">{{ route.path }}</span>
+            <span v-if="route.redirect" class="shrink-0 text-[9px] text-muted">↪</span>
+            <span v-if="route.matched" class="h-1.5 w-1.5 shrink-0 rounded-full bg-vue" />
+          </button>
+        </Reveal>
         <div v-if="!routes.length" class="px-2 py-6 text-center text-[11px] text-muted">
           {{ routerLoading ? "Reading routes…" : "No registered route" }}
         </div>

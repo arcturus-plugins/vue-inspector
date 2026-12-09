@@ -2,6 +2,8 @@
 import { ref } from "vue";
 import { onClickOutside } from "@vueuse/core";
 import { Check, ChevronDown } from "lucide-vue-next";
+import { AnimatePresence, motion } from "motion-v";
+import { popIn } from "@lib/motion";
 import { appId, apps, currentApp, refreshTree, vue } from "@composables/useInspector";
 import { cx } from "@lib/utils";
 
@@ -32,10 +34,16 @@ async function choose(id: string) {
       <ChevronDown class="h-3 w-3 text-muted transition-transform duration-100" :class="open && 'rotate-180'" />
     </button>
 
-    <div
-      v-if="open"
-      class="absolute left-0 top-8 z-50 w-72 overflow-hidden rounded border border-outline-variant bg-surface shadow-[0_10px_30px_rgba(0,0,0,0.25)]"
-    >
+    <AnimatePresence :initial="false">
+      <motion.div
+        v-if="open"
+        key="menu"
+        :variants="popIn"
+        initial="initial"
+        animate="animate"
+        exit="exit"
+        class="absolute left-0 top-8 z-50 w-72 origin-top overflow-hidden rounded border border-outline-variant bg-surface shadow-[0_10px_30px_rgba(0,0,0,0.25)]"
+      >
       <div class="border-b border-outline-variant px-2.5 py-1.5 font-label text-[10px] uppercase tracking-wider text-muted">
         Applications
       </div>
@@ -65,6 +73,7 @@ async function choose(id: string) {
         </button>
       </div>
       <p v-else class="px-2.5 py-3 text-[11px] text-muted">No Vue application is mounted on this page.</p>
-    </div>
+      </motion.div>
+    </AnimatePresence>
   </div>
 </template>

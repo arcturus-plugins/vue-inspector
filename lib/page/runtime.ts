@@ -6,6 +6,7 @@ import {
   elementOfInstance,
   highlightElement,
   instanceFromElement,
+  installPickerGuards,
   showHighlight,
   startPicker,
 } from "@page/dom";
@@ -279,6 +280,9 @@ function handleCall(id: string, method: string, params: any) {
 function bootstrap() {
   if ((window as any)[RUNTIME_KEY]) return;
   (window as any)[RUNTIME_KEY] = true;
+
+  // Registered before any page script so inspect mode always wins the gesture.
+  installPickerGuards();
 
   window.addEventListener("message", (event) => {
     if (event.source !== window) return;

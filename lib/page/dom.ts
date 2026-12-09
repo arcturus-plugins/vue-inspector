@@ -202,21 +202,80 @@ export interface PickerOptions {
   onHover?: (result: { uid: number; name: string; appId: string } | null) => void;
 }
 
-let stopPicker: (() => void) | null = null;
+let activePicker: {
+  move: (event: PointerEvent) => void;
+  block: (event: Event) => void;
+  scroll: () => void;
+  cancel: () => void;
+} | null = null;
+
+/** After a pick the browser still dispatches click/mouseup; keep swallowing briefly. */
+let sealUntil = 0;
+let guardsInstalled = false;
 
 export function isPicking(): boolean {
-  return stopPicker !== null;
+  return activePicker !== null;
+}
+
+const SWALLOWED = [
+  "pointerdown",
+  "pointerup",
+  "mousedown",
+  "mouseup",
+  "click",
+  "auxclick",
+  "dblclick",
+  "dragstart",
+  "contextmenu",
+];
+
+/**
+ * Inspect mode needs to win against the page. The guards are installed once, at
+ * runtime bootstrap (document_start), so they are registered before any page
+ * listener and always run first in the capture phase — a site that navigates on
+ * pointerdown, mouseup or click can no longer steal the gesture.
+ */
+export function installPickerGuards() {
+  if (guardsInstalled) return;
+  guardsInstalled = true;
+
+  const shouldSwallow = () => activePicker !== null || performance.now() < sealUntil;
+
+  window.addEventListener(
+    "pointermove",
+    (event) => activePicker?.move(event as PointerEvent),
+    true,
+  );
+
+  const block = (event: Event) => {
+    if (!shouldSwallow()) return;
+    event.preventDefault();
+    event.stopImmediatePropagation();
+    activePicker?.block(event);
+  };
+  for (const type of SWALLOWED) window.addEventListener(type, block, true);
+
+  window.addEventListener(
+    "keydown",
+    (event) => {
+      if (!activePicker || event.key !== "Escape") return;
+      event.preventDefault();
+      event.stopImmediatePropagation();
+      activePicker.cancel();
+    },
+    true,
+  );
+
+  window.addEventListener("scroll", () => activePicker?.scroll(), true);
+  window.addEventListener("blur", () => activePicker?.scroll(), true);
 }
 
 const CURSOR_CLASS = "__vi-picking";
 
-/**
- * Inspect mode. Listeners sit on `window` in the capture phase (the earliest
- * point a page can be observed) and swallows pointerdown/up so sites that
- * stop propagation — or navigate on click — cannot break the picker.
- */
 export function startPicker(options: PickerOptions) {
-  if (stopPicker) stopPicker();
+  installPickerGuards();
+  if (activePicker) cancelPicker();
+
   const parts = ensureOverlay();
   showTip(true);
 
@@ -246,88 +305,62 @@ export function startPicker(options: PickerOptions) {
     return current;
   };
 
-  const onMove = (event: PointerEvent) => {
-    resolveAt(event);
-  };
+  function teardown(keepBox = false) {
+    if (!keepBox) hideBox();
+    showTip(false);
+    document.documentElement.classList.remove(CURSOR_CLASS);
+    cursorStyle?.remove();
+    cursorStyle = null;
+    activePicker = null;
+  }
 
-  const onDown = (event: PointerEvent) => {
+  const commit = (event?: MouseEvent) => {
     if (done) return;
-    // Keep the page from navigating, focusing or starting a drag.
-    event.preventDefault();
-    event.stopImmediatePropagation();
-    resolveAt(event);
-  };
-
-  const onUp = (event: PointerEvent) => {
-    if (done) return;
-    event.preventDefault();
-    event.stopImmediatePropagation();
-    const hit = current || resolveAt(event);
-    if (!hit) return;
+    const hit = current || (event ? resolveAt(event) : null);
+    if (!hit) {
+      // Nothing to inspect here: still stop the gesture from reaching the page.
+      return;
+    }
     done = true;
     const result = { uid: hit.uid, name: hit.name, appId: hit.appId };
+    // Keep eating the trailing click/pointerup that follows this gesture.
+    sealUntil = performance.now() + 450;
     const version = boxVersion;
-    cleanup(true);
+    teardown(true);
     window.setTimeout(() => {
       if (version === boxVersion) hideBox();
     }, 1200);
     options.onPick(result);
   };
 
-  const onClick = (event: MouseEvent) => {
-    // Some browsers deliver click without pointerup (e.g. synthetic events).
-    if (done || !current) return;
-    event.preventDefault();
-    event.stopImmediatePropagation();
-    const result = { uid: current.uid, name: current.name, appId: current.appId };
-    done = true;
-    cleanup(true);
-    options.onPick(result);
+  activePicker = {
+    move: (event) => {
+      if (done) return;
+      resolveAt(event);
+    },
+    block: (event) => {
+      if (done) return;
+      const type = event.type;
+      if (type === "pointerdown") {
+        resolveAt(event as PointerEvent);
+        return;
+      }
+      if (type === "pointerup" || type === "click") {
+        commit(event as MouseEvent);
+        return;
+      }
+      // mousedown/mouseup/auxclick/dblclick/dragstart/contextmenu: swallow only.
+    },
+    scroll: () => {
+      if (!done) hideBox();
+    },
+    cancel: () => {
+      if (done) return;
+      done = true;
+      teardown();
+      options.onCancel();
+    },
   };
-
-  const onKey = (event: KeyboardEvent) => {
-    if (event.key !== "Escape") return;
-    event.preventDefault();
-    event.stopImmediatePropagation();
-    done = true;
-    cleanup();
-    options.onCancel();
-  };
-
-  const onContextMenu = (event: MouseEvent) => {
-    event.preventDefault();
-    event.stopImmediatePropagation();
-  };
-
-  const onScroll = () => {
-    hideBox();
-  };
-
-  function cleanup(keepBox = false) {
-    window.removeEventListener("pointermove", onMove, true);
-    window.removeEventListener("pointerdown", onDown, true);
-    window.removeEventListener("pointerup", onUp, true);
-    window.removeEventListener("click", onClick, true);
-    window.removeEventListener("keydown", onKey, true);
-    window.removeEventListener("contextmenu", onContextMenu, true);
-    window.removeEventListener("scroll", onScroll, true);
-    window.removeEventListener("blur", onScroll, true);
-    if (!keepBox) hideBox();
-    showTip(false);
-    document.documentElement.classList.remove(CURSOR_CLASS);
-    cursorStyle?.remove();
-    cursorStyle = null;
-    stopPicker = null;
-  }
-
-  window.addEventListener("pointermove", onMove, true);
-  window.addEventListener("pointerdown", onDown, true);
-  window.addEventListener("pointerup", onUp, true);
-  window.addEventListener("click", onClick, true);
-  window.addEventListener("keydown", onKey, true);
-  window.addEventListener("contextmenu", onContextMenu, true);
-  window.addEventListener("scroll", onScroll, true);
-  window.addEventListener("blur", onScroll, true);
 
   try {
     cursorStyle = document.createElement("style");
@@ -337,9 +370,8 @@ export function startPicker(options: PickerOptions) {
   } catch {
     /* styling is optional */
   }
-  stopPicker = cleanup;
 }
 
 export function cancelPicker() {
-  stopPicker?.();
+  activePicker?.cancel();
 }

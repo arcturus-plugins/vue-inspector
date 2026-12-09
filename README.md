@@ -33,7 +33,10 @@
 
 **Vue Router**：路由表、当前路由详情、按路径导航、前进/后退、导航历史。
 
-**拾取器**：`Ctrl+Shift+C` 或工具栏准星，鼠标在页面里移动即出现绿色边框与 `<组件名> 宽 × 高` 标签，点击选中并自动展开组件树。监听挂在 `window` 捕获阶段并拦截 `pointerdown/pointerup`，站点即使 `stopPropagation`、或在点击时跳转，也不会影响拾取。
+**拾取器**：`Ctrl+Shift+C` 或工具栏准星，鼠标在页面里移动即出现绿色边框与 `<组件名> 宽 × 高` 标签，点击选中并自动展开组件树。
+
+- 守卫监听器在 `document_start` 就注册到 `window` 捕获阶段，早于任何页面脚本，`pointerdown/pointerup/mousedown/mouseup/click/auxclick/dblclick/dragstart/contextmenu` 全部拦截并 `preventDefault`，所以在链接、卡片、`router-link` 上拾取也不会跳走。
+- 选中后额外吞掉 450ms 内的尾随 `click`（浏览器在 `pointerup` 之后还会补一个 click，这是之前“点元素导致页面跳转”的真因），之后页面交互立即恢复正常。
 
 **其他**：浅色/深色主题（跟随系统、可记忆）、可选自动刷新、隐藏内置组件、Vue 未检测 / 运行时离线 / Vue 2 三种空状态。
 

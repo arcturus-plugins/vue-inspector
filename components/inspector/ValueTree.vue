@@ -14,10 +14,11 @@ const props = withDefaults(
     typeLabel?: string;
     editable?: boolean;
     source?: string;
+    rx?: string;
     allowRemove?: boolean;
     defaultExpanded?: boolean;
   }>(),
-  { depth: 0, typeLabel: "", editable: false, source: "", allowRemove: false, defaultExpanded: false },
+  { depth: 0, typeLabel: "", editable: false, source: "", rx: "", allowRemove: false, defaultExpanded: false },
 );
 
 const emit = defineEmits<{
@@ -198,6 +199,7 @@ function onKeydown(event: KeyboardEvent) {
           <span v-if="container">{{ containerLabel }}</span>
           <span v-else>{{ displayValue }}</span>
         </button>
+        <span v-if="rx" class="shrink-0 font-mono text-[10px] leading-[16px] text-secondary/85">({{ rx }})</span>
       </span>
 
       <span class="ml-2 flex shrink-0 items-center gap-1">

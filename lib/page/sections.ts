@@ -8,7 +8,7 @@ import type {
   ValueEntry,
 } from "@lib/types";
 import { describeElement, elementOfInstance } from "@page/dom";
-import { makeEntry, toSerializable } from "@page/serialize";
+import { makeEntry, reactiveLabel, toSerializable } from "@page/serialize";
 import { allApps, appEntry, displayNameOf, fileOf, instanceByUid, uidOf } from "@page/tree";
 import { emitEvent } from "@page/channel";
 
@@ -24,6 +24,26 @@ function unwrap(value: unknown): unknown {
 function keysOf(record: Record<string, unknown> | null | undefined): string[] {
   if (!record) return [];
   return Object.keys(record).filter((key) => !HIDDEN_KEYS.has(key) && !key.startsWith("__v_"));
+}
+
+/**
+ * Reads the raw value behind a key. `setupState` is a `proxyRefs` proxy, so a
+ * plain property read returns the unwrapped value and loses the ref itself;
+ * the property descriptor still points at the raw ref — which is what the
+ * DevTools needs in order to print (Ref) / (Computed).
+ */
+function rawValueOf(record: any, key: string | symbol): unknown {
+  try {
+    const desc = Object.getOwnPropertyDescriptor(record, key);
+    if (desc && "value" in desc) return desc.value;
+  } catch {
+    /* exotic proxies may refuse */
+  }
+  try {
+    return record[key];
+  } catch {
+    return undefined;
+  }
 }
 
 function looksLikeProps(value: unknown, props: Record<string, unknown> | null | undefined): boolean {
@@ -48,7 +68,8 @@ function buildSection(record: Record<string, unknown> | null | undefined, source
   for (const key of keysOf(record)) {
     if (filter && !filter(key)) continue;
     try {
-      entries.push(makeEntry(key, unwrap((record as any)[key]), source, editable));
+      const raw = rawValueOf(record, key);
+      entries.push(makeEntry(key, unwrap(raw), source, editable, reactiveLabel(raw)));
     } catch {
       entries.push({
         key,
@@ -68,7 +89,8 @@ function symbolEntries(record: Record<PropertyKey, unknown>, source: string): Va
   const entries: ValueEntry[] = [];
   for (const symbol of Object.getOwnPropertySymbols(record)) {
     try {
-      entries.push(makeEntry(String(symbol), unwrap((record as any)[symbol]), source, false));
+      const raw = rawValueOf(record, symbol);
+      entries.push(makeEntry(String(symbol), unwrap(raw), source, false, reactiveLabel(raw)));
     } catch {
       /* ignore */
     }
@@ -129,7 +151,8 @@ function provideSection(inst: any): SectionData {
   if (inst?.provides) {
     for (const key of Object.keys(own)) {
       try {
-        entries.push(makeEntry(key, unwrap((own as any)[key]), "provide", true));
+        const raw = rawValueOf(own, key);
+        entries.push(makeEntry(key, unwrap(raw), "provide", true, reactiveLabel(raw)));
       } catch {
         /* ignore */
       }
@@ -147,7 +170,8 @@ function provideSection(inst: any): SectionData {
         if (seen.has(key)) continue;
         seen.add(key);
         try {
-          entries.push(makeEntry(key, unwrap((provides as any)[key]), `inject · ${displayNameOf(parent)}`, false));
+          const raw = rawValueOf(provides, key);
+          entries.push(makeEntry(key, unwrap(raw), `inject · ${displayNameOf(parent)}`, false, reactiveLabel(raw)));
         } catch {
           /* ignore */
         }
@@ -157,7 +181,8 @@ function provideSection(inst: any): SectionData {
         if (seen.has(label)) continue;
         seen.add(label);
         try {
-          entries.push(makeEntry(label, unwrap((provides as any)[symbol]), `inject · ${displayNameOf(parent)}`, false));
+          const raw = rawValueOf(provides, symbol);
+          entries.push(makeEntry(label, unwrap(raw), `inject · ${displayNameOf(parent)}`, false, reactiveLabel(raw)));
         } catch {
           /* ignore */
         }
@@ -222,7 +247,7 @@ export function getDetails(appId: string, uid: number): ComponentDetails | null 
       if (stateEntries.some((entry) => entry.key === key)) continue;
       try {
         const value = inst.ctx?.[key];
-        stateEntries.push(makeEntry(key, unwrap(value), "computed", false));
+        stateEntries.push(makeEntry(key, unwrap(value), "computed", false, "Computed"));
       } catch {
         /* computed may throw */
       }

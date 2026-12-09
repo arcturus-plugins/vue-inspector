@@ -4,7 +4,7 @@
 
 ## 为什么更快
 
-- **零协议往返**：页面运行时直接读取 `app._instance`、`el.__vueParentComponent`，不实现 devtools hook 的握手与序列化协议。
+- **零协议往返**：页面运行时直接读取 `app._instance` 与组件子树，不实现 devtools hook 的握手与序列化协议。
 - **按需取数**：`tree:get` 只返回 uid / 名称 / 文件 / props 数量；选中节点后才请求详情，避免一次性序列化整棵树。
 - **虚拟滚动树**：固定 26px 行高，只渲染视口附近的节点，万级节点仍可滚动。
 - **事件合批**：组件 `emit` 在页面内按 200ms 合并、上限 200 条，聊天型应用不会冲垮面板。
@@ -16,7 +16,9 @@
 **Components**
 
 - 组件树：过滤、展开/折叠全部、键盘导航、右键菜单（选中 / 页面高亮 / 复制名称 / 复制文件路径）、KeepAlive 缓存节点标记。
+- 左右拖拽调整树宽度（180–560px，双击分割线复位，宽度记忆在本地）。
 - 详情标签页：Overview / Props / State / Provide-Inject / Events / DOM。
+- 值与官方 DevTools 一致标注响应式类型：`(Ref)` `(Computed)` `(ShallowRef)` `(Reactive)` `(Readonly)`，生产构建同样可识别。
 - 双击任意标量值内联编辑，立即写回运行中的组件；支持新增、删除与整段 JSON 弹窗编辑（带格式校验、格式化、重置）。
 - Overview 提供 Scroll into view、Force re-render、Copy selector。
 
@@ -30,18 +32,21 @@
 
 **Vue Router**：路由表、当前路由详情、按路径导航、前进/后退、导航历史。
 
-**拾取器**：`Ctrl+Shift+C` 或工具栏准星，页面内高亮组件边界，点击即选中对应组件。
+**拾取器**：`Ctrl+Shift+C` 或工具栏准星，鼠标在页面里移动即出现绿色边框与 `<组件名> 宽 × 高` 标签，点击选中并自动展开组件树。监听挂在 `window` 捕获阶段并拦截 `pointerdown/pointerup`，站点即使 `stopPropagation`、或在点击时跳转，也不会影响拾取。
 
 **其他**：浅色/深色主题（跟随系统、可记忆）、可选自动刷新、隐藏内置组件、Vue 未检测 / 运行时离线 / Vue 2 三种空状态。
 
 ## 生产环境检测
 
-线上站点（压缩构建、没有 `__VUE_DEVTOOLS_GLOBAL_HOOK__`、水合后才挂载）同样可以检测，不依赖官方 hook：
+线上站点（压缩构建、没有 `__VUE_DEVTOOLS_GLOBAL_HOOK__`、水合后才挂载）同样可以检测和拾取，不依赖官方 hook，也不依赖只在开发构建里存在的 `el.__vueParentComponent`：
 
-- 直接读取挂载点上的 `__vue_app__` / `__vueParentComponent`，压缩代码不影响；组件名被 minify 成匿名时回退显示宿主标签名（如 `<div>`）。
+- 组件树直接读 `app._instance` 与 `subTree`；同时为每个组件登记“根 DOM 节点 → uid”索引，拾取时从点击元素向上匹配最近的组件根节点，因此压缩后的生产构建也能定位组件。
+- 组件名被 minify 成匿名时回退显示宿主标签名；`setupState` 里的 ref/computed 通过属性描述符取原始值，徽标照常显示。
 - 面板打开时页面还没挂载：运行时每 500ms 重试一次，面板同步轮询并在 DOM 变化时重扫，挂载后自动出现组件树，不需要手动刷新。
 - 挂载点不在 `#app` / 自定义元素 / 开放 Shadow DOM 里也能找到（全文档深度扫描，仅在常规路径找不到时才启用，避免拖慢大页面）。
 - Vue 2 页面能被识别并给出提示，但暂不提供组件树。
+
+实测：B 站首页（Vue 3.4.29、421 组件、生产构建、无 hook）冷启动 1.3 秒出树；在页头点击后能正确选中 `<BiliHeader>` / `<RightChannelList>`；`BiliHeader` 的 State 正确标出 8 个 `(Ref)` / `(Computed)`。
 
 ## 与官方 Vue DevTools 的取舍
 
@@ -90,6 +95,7 @@ pnpm zip          # 生成可分发的 Chrome zip
 
 - Vue 2 应用只会显示“Vue 2 runtime 不支持”的提示。
 - 生产构建没有 `__file`，文件路径显示为 `no source file`，其余功能不受影响。
+- 元素 → 组件索引随组件树刷新重建；若组件在两次刷新之间刚挂载，拾取会退化为一次“根节点包含判断”的兜底扫描。
 - Pinia 的 action 参数需要合法 JSON；暂不支持整段 store state 替换（可逐行编辑）。
 - 组件 render 次数未统计，Overview 用直属子组件数与子树规模替代。
 

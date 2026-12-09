@@ -5,6 +5,7 @@ import { emitEvent, post } from "@page/channel";
 import {
   apiModeOf,
   appEntry,
+  appIdOf,
   buildTree,
   detectApps,
   displayNameOf,
@@ -14,6 +15,7 @@ import {
   instanceByUid,
   listApps,
   nameOf,
+  resolveElementUid,
   vueVersion,
 } from "@page/tree";
 import {
@@ -77,12 +79,19 @@ function detectForUid(inst: any): any {
 }
 
 function resolvePicked(el: Element) {
-  const inst = instanceFromElement(el);
-  if (!inst) return null;
-  const app = detectForUid(inst);
+  // Element → component lookup that also works in production builds, where
+  // Vue never writes `__vueParentComponent` onto DOM nodes.
+  const uid = resolveElementUid(el);
+  if (uid) {
+    const inst = instanceByUid(uid);
+    const owner = appIdOf(uid);
+    if (inst && owner) return { uid, name: displayNameOf(inst), appId: owner };
+  }
+  const legacy = instanceFromElement(el);
+  if (!legacy) return null;
+  const app = detectForUid(legacy);
   if (!app || app.vue2) return null;
-  const uid = ensureUid(inst, app);
-  return { uid, name: displayNameOf(inst), appId: app.id };
+  return { uid: ensureUid(legacy, app), name: displayNameOf(legacy), appId: app.id };
 }
 
 function reveal(uid: number) {
@@ -158,8 +167,11 @@ const handlers: Record<string, (params: any) => unknown> = {
   },
 
   "picker:start": () => {
+    // Refresh the element → component index before the user starts hovering.
+    for (const entry of detectApps()) buildTree(entry);
     startPicker({
       resolve: resolvePicked,
+      elementOf: (uid) => elementOf(uid),
       onPick: (result) => {
         window.__VI_LAST_PICKED__ = result.uid;
         emitEvent("picker:result", result);

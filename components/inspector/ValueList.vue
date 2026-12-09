@@ -58,6 +58,7 @@ function submitAdd() {
         :type-label="entry.type"
         :editable="entry.editable"
         :source="entry.source"
+        :rx="entry.rx"
         :allow-remove="allowRemove && entry.editable"
         @commit="(path, value, remove) => emit('commit', sectionKey, path, value, remove)"
         @json="(path, value) => emit('json', sectionKey, path, value)"

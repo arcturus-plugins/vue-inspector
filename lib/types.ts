@@ -30,6 +30,8 @@ export interface ValueEntry {
   editable: boolean;
   /** where the value comes from: ref, reactive, data, computed, prop, provide, store */
   source: string;
+  /** reactive flavour of the raw value: Ref / Computed / Reactive / ShallowRef … */
+  rx?: string;
   /** nested entry count for containers */
   size?: number;
 }

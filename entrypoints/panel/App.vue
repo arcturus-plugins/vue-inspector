@@ -43,6 +43,52 @@ const noVueKind = computed<"no-vue" | "offline" | "vue2">(() => {
 
 const showNoVue = computed(() => !vue.detected || vue.vue2);
 
+/* ------------------------------ resizable tree ---------------------------- */
+
+const DEFAULT_TREE_WIDTH = 240;
+const treeWidth = ref(DEFAULT_TREE_WIDTH);
+const resizing = ref(false);
+
+function clampTreeWidth(value: number) {
+  const max = Math.max(220, Math.min(560, window.innerWidth - 340));
+  return Math.min(max, Math.max(180, Math.round(value)));
+}
+
+function startResize(event: PointerEvent) {
+  event.preventDefault();
+  resizing.value = true;
+  const startX = event.clientX;
+  const startWidth = treeWidth.value;
+  const move = (moveEvent: PointerEvent) => {
+    treeWidth.value = clampTreeWidth(startWidth + (moveEvent.clientX - startX));
+  };
+  const up = () => {
+    resizing.value = false;
+    window.removeEventListener("pointermove", move);
+    window.removeEventListener("pointerup", up);
+    try {
+      localStorage.setItem("vi:tree-width", String(treeWidth.value));
+    } catch {
+      /* noop */
+    }
+  };
+  window.addEventListener("pointermove", move);
+  window.addEventListener("pointerup", up);
+}
+
+function resetTreeWidth() {
+  treeWidth.value = DEFAULT_TREE_WIDTH;
+  try {
+    localStorage.setItem("vi:tree-width", String(treeWidth.value));
+  } catch {
+    /* noop */
+  }
+}
+
+function onWindowResize() {
+  treeWidth.value = clampTreeWidth(treeWidth.value);
+}
+
 async function togglePicker() {
   if (pickerActive.value) await stopPicker();
   else await startPicker();
@@ -72,18 +118,26 @@ async function onFocus() {
 
 onMounted(async () => {
   initTheme();
+  try {
+    const saved = Number(localStorage.getItem("vi:tree-width"));
+    if (saved) treeWidth.value = clampTreeWidth(saved);
+  } catch {
+    /* noop */
+  }
   offEvents = initInspector();
   await bootstrap();
   if (activeModule.value === "pinia") await loadStores();
   if (activeModule.value === "router") await loadRouter();
   window.addEventListener("keydown", onKeydown);
   window.addEventListener("focus", onFocus);
+  window.addEventListener("resize", onWindowResize);
 });
 
 onBeforeUnmount(() => {
   offEvents?.();
   window.removeEventListener("keydown", onKeydown);
   window.removeEventListener("focus", onFocus);
+  window.removeEventListener("resize", onWindowResize);
   if (focusTimer) window.clearTimeout(focusTimer);
 });
 
@@ -96,7 +150,7 @@ watch(appId, async () => {
 </script>
 
 <template>
-  <div class="flex h-full flex-col overflow-hidden bg-surface text-on-surface">
+  <div class="flex h-full flex-col overflow-hidden bg-surface text-on-surface" :class="resizing && 'select-none'">
     <Toolbar />
 
     <div
@@ -125,7 +179,21 @@ watch(appId, async () => {
       <template v-else-if="activeModule === 'components'">
         <NoVue v-if="showNoVue" :kind="noVueKind" />
         <template v-else>
-          <ComponentTree />
+          <ComponentTree :width="treeWidth" />
+          <div
+            class="group relative -ml-px w-[5px] shrink-0 cursor-col-resize"
+            role="separator"
+            aria-orientation="vertical"
+            :aria-valuenow="treeWidth"
+            title="Drag to resize · double-click to reset"
+            @pointerdown="startResize"
+            @dblclick="resetTreeWidth"
+          >
+            <div
+              class="absolute inset-y-0 left-[2px] w-px transition-colors duration-100"
+              :class="resizing ? 'bg-primary' : 'bg-outline-variant group-hover:bg-primary/70'"
+            />
+          </div>
           <InspectorPane />
         </template>
       </template>

@@ -154,7 +154,30 @@ export function previewText(value: unknown): string {
   return `{ ${keys.slice(0, 4).join(", ")}${keys.length > 4 ? ", …" : ""} }`;
 }
 
-export function makeEntry(key: string, value: unknown, source: string, editable: boolean): ValueEntry {
+/**
+ * Names the reactivity wrapper of a raw value, the way the official DevTools
+ * labels values: Ref, Computed, ShallowRef, Reactive, Readonly…
+ * Production builds keep these flags, so this works without `__DEV__`.
+ */
+export function reactiveLabel(raw: unknown): string {
+  if (!raw || typeof raw !== "object") return "";
+  try {
+    const obj = raw as any;
+    if (obj.__v_isRef === true) {
+      // ComputedRefImpl keeps an effect and no cached raw value; RefImpl has `_rawValue`.
+      if (obj.effect && typeof obj.effect === "object" && !("_rawValue" in obj)) return "Computed";
+      if (obj.__v_isShallow === true) return "ShallowRef";
+      return "Ref";
+    }
+    if (obj.__v_isReadonly === true) return obj.__v_isShallow === true ? "ShallowReadonly" : "Readonly";
+    if (obj.__v_isReactive === true) return obj.__v_isShallow === true ? "ShallowReactive" : "Reactive";
+  } catch {
+    return "";
+  }
+  return "";
+}
+
+export function makeEntry(key: string, value: unknown, source: string, editable: boolean, rx = ""): ValueEntry {
   const kind = kindOf(value);
   const entry: ValueEntry = {
     key,
@@ -164,6 +187,7 @@ export function makeEntry(key: string, value: unknown, source: string, editable:
     value: toSerializable(value),
     editable: editable && kind !== "function" && kind !== "symbol",
     source,
+    rx: rx || undefined,
   };
   if (kind === "array") entry.size = (value as unknown[]).length;
   if (kind === "map" || kind === "set") entry.size = (value as Map<unknown, unknown>).size;

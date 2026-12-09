@@ -16,8 +16,99 @@ const instances = new Map<number, any>();
 const instanceUids = new WeakMap<object, number>();
 const appByInstance = new WeakMap<object, AppEntry>();
 const entryByApp = new WeakMap<object, AppEntry>();
+/** element → component, filled while walking the tree (works in production builds too). */
+const elementIndex = new WeakMap<Element, { uid: number; depth: number }>();
+const rootElsByUid = new Map<number, Element[]>();
+const depthByUid = new Map<number, number>();
 let apps: AppEntry[] = [];
 let seq = 0;
+
+/** Top-level DOM nodes rendered by a component, used as its identity in the page. */
+function topElements(vnode: any, guard = 0): Element[] {
+  if (!vnode || typeof vnode !== "object" || guard > 12) return [];
+  const el = vnode.el as Node | null;
+  if (el && el.nodeType === 1) return [el as Element];
+  const out: Element[] = [];
+  const push = (list: Element[]) => {
+    for (const item of list) if (!out.includes(item)) out.push(item);
+  };
+  if (vnode.component) push(topElements(vnode.component.subTree, guard + 1));
+  if (Array.isArray(vnode.children)) {
+    for (const child of vnode.children) {
+      push(topElements(child, guard + 1));
+      if (out.length > 32) break;
+    }
+  } else if (vnode.children && typeof vnode.children === "object" && Array.isArray(vnode.children.children)) {
+    for (const child of vnode.children.children) {
+      push(topElements(child, guard + 1));
+      if (out.length > 32) break;
+    }
+  }
+  if (vnode.ssContent) push(topElements(vnode.ssContent, guard + 1));
+  if (vnode.suspense?.activeBranch) push(topElements(vnode.suspense.activeBranch, guard + 1));
+  return out.slice(0, 32);
+}
+
+function indexElements(inst: any, uid: number, depth: number) {
+  const els = topElements(inst?.subTree);
+  if (!els.length) return;
+  rootElsByUid.set(uid, els);
+  depthByUid.set(uid, depth);
+  for (const el of els) {
+    const prev = elementIndex.get(el);
+    if (!prev || prev.depth <= depth) elementIndex.set(el, { uid, depth });
+  }
+}
+
+/**
+ * Maps a clicked element to a component. `__vueParentComponent` only exists in
+ * dev builds, so production pages fall back to the root elements collected
+ * while building the tree, then to a containment scan for late-mounted nodes.
+ */
+export function resolveElementUid(target: Element): number {
+  let node: Element | null = target;
+  let guard = 0;
+  while (node && guard++ < 300) {
+    const hit = elementIndex.get(node);
+    if (hit) return hit.uid;
+    const direct = (node as any).__vueParentComponent;
+    if (direct) {
+      const uid = instanceUids.get(direct);
+      if (uid) return uid;
+    }
+    node = node.parentElement;
+  }
+
+  if (rootElsByUid.size && rootElsByUid.size < 4000) {
+    let best = 0;
+    let bestDepth = -1;
+    for (const [uid, cached] of rootElsByUid) {
+      const inst = instances.get(uid);
+      if (!inst) continue;
+      let els = cached;
+      if (!els.some((el) => el.isConnected)) {
+        els = topElements(inst.subTree);
+        if (!els.length) continue;
+        rootElsByUid.set(uid, els);
+      }
+      let matched = false;
+      for (const el of els) {
+        if (el === target || el.contains(target)) {
+          matched = true;
+          break;
+        }
+      }
+      if (!matched) continue;
+      const depth = depthByUid.get(uid) ?? 0;
+      if (depth >= bestDepth) {
+        bestDepth = depth;
+        best = uid;
+      }
+    }
+    if (best) return best;
+  }
+  return 0;
+}
 
 export function nameOf(type: any): string {
   if (!type) return "Anonymous";
@@ -213,6 +304,8 @@ export function detectApps(force = false): AppEntry[] {
   apps = next;
   if (!apps.length) {
     instances.clear();
+    rootElsByUid.clear();
+    depthByUid.clear();
     seq = 0;
   }
   return apps;
@@ -260,6 +353,7 @@ function pushNode(out: TreeNode[], seen: Set<number>, inst: any, app: AppEntry, 
   };
   out.push(node);
   seen.add(uid);
+  indexElements(inst, uid, depth);
   return node;
 }
 

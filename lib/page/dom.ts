@@ -11,6 +11,7 @@ interface OverlayParts {
 }
 
 let overlay: OverlayParts | null = null;
+let boxVersion = 0;
 
 export function firstElement(vnode: any, depth = 0): Element | null {
   if (!vnode || depth > 8) return null;
@@ -109,6 +110,7 @@ function ensureOverlay(): OverlayParts {
       box-shadow: 0 2px 8px rgba(0,0,0,.28);
     }
     .label b { color: #34d399; font-weight: 600; }
+    .label .dim { color: #a1a1aa; margin-left: 6px; font-variant-numeric: tabular-nums; }
     .tip {
       position: fixed; left: 50%; bottom: 14px; transform: translateX(-50%);
       display: none; box-sizing: border-box; align-items: center; gap: 8px;
@@ -133,6 +135,7 @@ function ensureOverlay(): OverlayParts {
 
 export function showBox(el: Element, text: string, pinned = false) {
   const parts = ensureOverlay();
+  boxVersion += 1;
   const rect = el.getBoundingClientRect();
   parts.box.style.display = "block";
   parts.box.style.left = `${rect.left}px`;
@@ -176,6 +179,7 @@ export function highlightElement(el: Element | null, label: string, duration = 1
 
 export interface PickerOptions {
   resolve: (el: Element) => { uid: number; name: string; appId: string } | null;
+  elementOf?: (uid: number) => Element | null;
   onPick: (result: { uid: number; name: string; appId: string }) => void;
   onCancel: () => void;
   onHover?: (result: { uid: number; name: string; appId: string } | null) => void;
@@ -187,62 +191,135 @@ export function isPicking(): boolean {
   return stopPicker !== null;
 }
 
+const CURSOR_CLASS = "__vi-picking";
+
+/**
+ * Inspect mode. Listeners sit on `window` in the capture phase (the earliest
+ * point a page can be observed) and swallows pointerdown/up so sites that
+ * stop propagation — or navigate on click — cannot break the picker.
+ */
 export function startPicker(options: PickerOptions) {
   if (stopPicker) stopPicker();
   const parts = ensureOverlay();
   showTip(true);
 
-  let current: { uid: number; name: string; appId: string } | null = null;
+  let current: { uid: number; name: string; appId: string; el: Element } | null = null;
+  let done = false;
+  let cursorStyle: HTMLStyleElement | null = null;
 
-  const onMove = (event: PointerEvent) => {
-    const target = document.elementFromPoint(event.clientX, event.clientY);
-    if (!target || parts.root.contains(target)) return;
+  const resolveAt = (event: PointerEvent | MouseEvent) => {
+    if (done) return null;
+    const target = document.elementFromPoint(event.clientX, event.clientY) as Element | null;
+    if (!target || target === parts.root || parts.root.contains(target)) return null;
     const hit = options.resolve(target);
     if (!hit) {
+      current = null;
       hideBox();
-      return;
+      options.onHover?.(null);
+      return null;
     }
-    current = hit;
-    showBox(target, `<b>&lt;${hit.name}&gt;</b>`);
+    const el = options.elementOf?.(hit.uid) || target;
+    const rect = el.getBoundingClientRect();
+    current = { ...hit, el };
+    showBox(
+      el,
+      `<b>&lt;${hit.name}&gt;</b><span class="dim">${Math.round(rect.width)} × ${Math.round(rect.height)}</span>`,
+    );
     options.onHover?.(hit);
+    return current;
+  };
+
+  const onMove = (event: PointerEvent) => {
+    resolveAt(event);
+  };
+
+  const onDown = (event: PointerEvent) => {
+    if (done) return;
+    // Keep the page from navigating, focusing or starting a drag.
+    event.preventDefault();
+    event.stopImmediatePropagation();
+    resolveAt(event);
+  };
+
+  const onUp = (event: PointerEvent) => {
+    if (done) return;
+    event.preventDefault();
+    event.stopImmediatePropagation();
+    const hit = current || resolveAt(event);
+    if (!hit) return;
+    done = true;
+    const result = { uid: hit.uid, name: hit.name, appId: hit.appId };
+    const version = boxVersion;
+    cleanup(true);
+    window.setTimeout(() => {
+      if (version === boxVersion) hideBox();
+    }, 1200);
+    options.onPick(result);
   };
 
   const onClick = (event: MouseEvent) => {
-    if (!current) return;
+    // Some browsers deliver click without pointerup (e.g. synthetic events).
+    if (done || !current) return;
     event.preventDefault();
-    event.stopPropagation();
-    const result = current;
-    cleanup();
+    event.stopImmediatePropagation();
+    const result = { uid: current.uid, name: current.name, appId: current.appId };
+    done = true;
+    cleanup(true);
     options.onPick(result);
   };
 
   const onKey = (event: KeyboardEvent) => {
     if (event.key !== "Escape") return;
     event.preventDefault();
+    event.stopImmediatePropagation();
+    done = true;
     cleanup();
     options.onCancel();
+  };
+
+  const onContextMenu = (event: MouseEvent) => {
+    event.preventDefault();
+    event.stopImmediatePropagation();
   };
 
   const onScroll = () => {
     hideBox();
   };
 
-  function cleanup() {
-    document.removeEventListener("pointermove", onMove, true);
-    document.removeEventListener("click", onClick, true);
-    document.removeEventListener("keydown", onKey, true);
+  function cleanup(keepBox = false) {
+    window.removeEventListener("pointermove", onMove, true);
+    window.removeEventListener("pointerdown", onDown, true);
+    window.removeEventListener("pointerup", onUp, true);
+    window.removeEventListener("click", onClick, true);
+    window.removeEventListener("keydown", onKey, true);
+    window.removeEventListener("contextmenu", onContextMenu, true);
     window.removeEventListener("scroll", onScroll, true);
-    hideBox();
+    window.removeEventListener("blur", onScroll, true);
+    if (!keepBox) hideBox();
     showTip(false);
-    document.documentElement.style.cursor = "";
+    document.documentElement.classList.remove(CURSOR_CLASS);
+    cursorStyle?.remove();
+    cursorStyle = null;
     stopPicker = null;
   }
 
-  document.addEventListener("pointermove", onMove, true);
-  document.addEventListener("click", onClick, true);
-  document.addEventListener("keydown", onKey, true);
+  window.addEventListener("pointermove", onMove, true);
+  window.addEventListener("pointerdown", onDown, true);
+  window.addEventListener("pointerup", onUp, true);
+  window.addEventListener("click", onClick, true);
+  window.addEventListener("keydown", onKey, true);
+  window.addEventListener("contextmenu", onContextMenu, true);
   window.addEventListener("scroll", onScroll, true);
-  document.documentElement.style.cursor = "crosshair";
+  window.addEventListener("blur", onScroll, true);
+
+  try {
+    cursorStyle = document.createElement("style");
+    cursorStyle.textContent = `html.${CURSOR_CLASS}, html.${CURSOR_CLASS} * { cursor: crosshair !important; }`;
+    (document.head || document.documentElement).appendChild(cursorStyle);
+    document.documentElement.classList.add(CURSOR_CLASS);
+  } catch {
+    /* styling is optional */
+  }
   stopPicker = cleanup;
 }
 

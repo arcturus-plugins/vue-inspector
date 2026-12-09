@@ -18,6 +18,7 @@ import type { TreeNode } from "@lib/types";
 import { cx, shortFile } from "@lib/utils";
 
 const ROW_HEIGHT = 26;
+const props = withDefaults(defineProps<{ width?: number }>(), { width: 240 });
 const filter = ref("");
 const filterInput = ref<HTMLInputElement | null>(null);
 const listEl = ref<HTMLElement | null>(null);
@@ -184,7 +185,10 @@ function clearFilter() {
 </script>
 
 <template>
-  <aside class="flex w-60 shrink-0 flex-col border-r border-outline-variant bg-surface-low">
+  <aside
+    class="flex shrink-0 flex-col border-r border-outline-variant bg-surface-low"
+    :style="{ width: `${props.width}px` }"
+  >
     <div class="flex items-center gap-1 border-b border-outline-variant px-2 py-1.5">
       <div class="relative flex-1">
         <Search class="pointer-events-none absolute left-1.5 top-1/2 h-3 w-3 -translate-y-1/2 text-muted" />

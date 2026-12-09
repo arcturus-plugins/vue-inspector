@@ -258,29 +258,47 @@ function rootInstanceOf(app: any): any {
   return app?._instance || app?._container?._vnode?.component || null;
 }
 
-/** Walks the document (including open shadow roots) looking for mounted apps. */
-function scanDocument(limit = 6000): { vue3: any[]; vue2: any[] } {
+function appKey(app: any): string {
+  const el = app?._container as Element | undefined;
+  if (!el) return "app";
+  if (el.id) return el.id;
+  const tag = (el.tagName || "div").toLowerCase();
+  const cls = typeof el.className === "string" ? el.className.trim().split(/\s+/).filter(Boolean)[0] : "";
+  return cls ? `${tag}-${cls}` : tag;
+}
+
+let scanCache: { at: number; vue3: any[]; vue2: any[] } | null = null;
+
+/**
+ * Walks the document (including open shadow roots) looking for mounted apps.
+ * A page can host several Vue apps (GitLab mounts four), so this always runs
+ * instead of stopping at the first `#app`. Results are cached briefly because
+ * the panel asks for the app list fairly often.
+ */
+function scanDocument(limit = 20000): { vue3: any[]; vue2: any[] } {
+  const now = Date.now();
+  if (scanCache && now - scanCache.at < 700) return scanCache;
   const vue3: any[] = [];
   const vue2: any[] = [];
-  const queue: Element[] = [];
+  const queue: any[] = [];
   if (document.documentElement) queue.push(document.documentElement);
-  let visited = 0;
-  while (queue.length && visited < limit) {
-    const el = queue.shift() as any;
-    visited += 1;
+  let head = 0;
+  while (head < queue.length && head < limit) {
+    const el = queue[head++];
     if (el.__vue_app__) vue3.push(el.__vue_app__);
     else if (el.__vue__) vue2.push(el.__vue__);
     const shadow = el.shadowRoot;
-    if (shadow) {
-      for (const child of Array.from(shadow.children)) queue.push(child as Element);
-    }
-    for (const child of Array.from(el.children || [])) queue.push(child as Element);
+    if (shadow) for (const child of shadow.children) queue.push(child);
+    const children = el.children;
+    if (children) for (let i = 0; i < children.length; i++) queue.push(children[i]);
   }
-  return { vue3, vue2 };
+  scanCache = { at: now, vue3, vue2 };
+  return scanCache;
 }
 
 /** Finds every mounted Vue 3 application on the page. */
 export function detectApps(force = false): AppEntry[] {
+  if (force) scanCache = null;
   const found: any[] = [];
   const hook = (window as any).__VUE_DEVTOOLS_GLOBAL_HOOK__;
   if (hook?.apps && typeof hook.apps.forEach === "function") {
@@ -294,27 +312,34 @@ export function detectApps(force = false): AppEntry[] {
     if (app) found.push(app);
   }
 
-  let legacy: any = null;
-  if (!found.length || force) {
-    // Deep mount points: production apps may mount on any element, including
-    // inside open shadow roots, without a devtools hook.
-    const scanned = scanDocument();
-    for (const app of scanned.vue3) found.push(app);
-    legacy = scanned.vue2[0] || null;
-  }
+  // Deep mount points: production apps may mount on any element, including
+  // inside open shadow roots, and a page can host several apps at once.
+  const scanned = scanDocument();
+  for (const app of scanned.vue3) found.push(app);
+  const legacy: any = scanned.vue2[0] || null;
 
   const unique: any[] = [];
   for (const app of found) {
-    if (!unique.includes(app)) unique.push(app);
+    if (!app || unique.includes(app)) continue;
+    const container = app._container as Element | null;
+    // Drop apps that were unmounted (container detached, instance gone).
+    if (!app._instance && container && !container.isConnected) continue;
+    unique.push(app);
   }
 
   const next: AppEntry[] = [];
-  unique.forEach((app, index) => {
+  const usedIds = new Set<string>();
+  unique.forEach((app) => {
     let entry = entryByApp.get(app);
     if (!entry) {
-      entry = { id: `a${index + 1}-${Math.random().toString(36).slice(2, 6)}`, app, root: rootInstanceOf(app), vue2: false };
+      const key = appKey(app);
+      let id = `a-${key}`;
+      let n = 1;
+      while (usedIds.has(id)) id = `a-${key}-${++n}`;
+      entry = { id, app, root: rootInstanceOf(app), vue2: false };
       entryByApp.set(app, entry);
     }
+    usedIds.add(entry.id);
     entry.root = rootInstanceOf(app) || entry.root;
     next.push(entry);
   });
@@ -456,11 +481,43 @@ export function countComponents(app: AppEntry): number {
   return buildTree(app).length;
 }
 
+/**
+ * Cheap component counter used by the app switcher: walks the vnode tree but
+ * never allocates nodes or rebuilds the element index, so listing five apps on
+ * a 600-component page stays fast.
+ */
+function countInstances(vnode: any, seen: Set<object>, guard = 0): number {
+  if (!vnode || typeof vnode !== "object" || guard > 500) return 0;
+  let total = 0;
+  if (vnode.component) {
+    const inst = vnode.component;
+    if (seen.has(inst)) return 0;
+    seen.add(inst);
+    total += 1 + countInstances(inst.subTree, seen, guard + 1);
+  }
+  const children = vnode.children;
+  if (Array.isArray(children)) {
+    for (const child of children) total += countInstances(child, seen, guard + 1);
+  } else if (children && typeof children === "object" && Array.isArray(children.children)) {
+    for (const child of children.children) total += countInstances(child, seen, guard + 1);
+  } else if (Array.isArray(vnode.dynamicChildren)) {
+    for (const child of vnode.dynamicChildren) total += countInstances(child, seen, guard + 1);
+  }
+  if (vnode.ssContent) total += countInstances(vnode.ssContent, seen, guard + 1);
+  if (vnode.suspense?.activeBranch) total += countInstances(vnode.suspense.activeBranch, seen, guard + 1);
+  return total;
+}
+
+export function countComponentsFast(app: AppEntry): number {
+  if (app.vue2 || !app.root) return 0;
+  return 1 + countInstances(app.root.subTree, new Set([app.root]));
+}
+
 export function listApps(): AppInfo[] {
-  return apps.map((entry) => {
+  const list = apps.map((entry) => {
     let components = 0;
     try {
-      components = countComponents(entry);
+      components = countComponentsFast(entry);
     } catch {
       components = 0;
     }
@@ -478,6 +535,19 @@ export function listApps(): AppInfo[] {
       updatedAt: Date.now(),
     };
   });
+
+  // Pages like GitLab mount several apps that all resolve to "App"; number the
+  // duplicates the way the official DevTools does (App 1, App 2, …).
+  const totals = new Map<string, number>();
+  for (const item of list) totals.set(item.name, (totals.get(item.name) || 0) + 1);
+  const seen = new Map<string, number>();
+  for (const item of list) {
+    if ((totals.get(item.name) || 0) < 2) continue;
+    const n = (seen.get(item.name) || 0) + 1;
+    seen.set(item.name, n);
+    item.name = `${item.name} ${n}`;
+  }
+  return list;
 }
 
 export function findAppByRoot(inst: any): AppEntry | null {

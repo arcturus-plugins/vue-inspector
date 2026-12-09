@@ -57,7 +57,7 @@ async function togglePicker() {
     <div class="flex min-w-0 items-center gap-2">
       <AppSwitcher />
       <span class="hidden shrink-0 font-mono text-[10px] text-muted num md:inline">
-        {{ apps.length }} app · {{ componentCount }} components
+        {{ apps.length }} {{ apps.length === 1 ? "app" : "apps" }} · {{ componentCount }} components
       </span>
       <span class="hidden h-4 w-px shrink-0 bg-outline-variant md:block" />
       <nav class="flex items-center gap-0.5 rounded border border-outline-variant bg-container p-0.5 text-[11px]" aria-label="Vue Inspector modules">

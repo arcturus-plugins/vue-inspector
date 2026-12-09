@@ -112,7 +112,9 @@ export async function refreshApps(silent = false): Promise<void> {
   try {
     const result = await transport.call<{ apps: AppInfo[]; vue: any; url: string; title: string }>("apps:list");
     latency.value = transport.lastLatency;
-    apps.value = result.apps || [];
+    const incoming = result.apps || [];
+    const signature = (list: AppInfo[]) => list.map((item) => `${item.id}:${item.name}:${item.components}`).join("|");
+    if (signature(incoming) !== signature(apps.value)) apps.value = incoming;
     vue.detected = !!result.vue?.detected;
     vue.version = result.vue?.version || "";
     vue.vue2 = !!result.vue?.vue2;
@@ -467,6 +469,21 @@ export async function routerHistory(direction: "back" | "forward" | "reload") {
 
 /* -------------------------------- lifecycle ------------------------------- */
 
+let appRefreshTimer: number | undefined;
+
+/**
+ * Pages can mount extra Vue apps long after load (widgets, micro-frontends).
+ * Re-read the app list on DOM churn, but at most once every 1.5s so a busy page
+ * never turns this into a hot loop.
+ */
+function scheduleAppRefresh() {
+  if (appRefreshTimer) return;
+  appRefreshTimer = window.setTimeout(() => {
+    appRefreshTimer = undefined;
+    refreshApps(true);
+  }, 1500);
+}
+
 function pushRoute(path: string, name: string, direction: "push" | "back" | "forward") {
   routeHistory.value.unshift({ path, name, direction, time: Date.now() });
   if (routeHistory.value.length > 40) routeHistory.value.pop();
@@ -486,6 +503,7 @@ export function initInspector(): () => void {
       }
       case "dom:changed": {
         if (!apps.value.length) refreshApps(true);
+        else scheduleAppRefresh();
         scheduleTreeRefresh(600);
         return;
       }

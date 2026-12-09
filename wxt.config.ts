@@ -25,7 +25,6 @@ export default defineConfig({
     return {
       name: "Vue Inspector",
       description: "Fast Vue 3 inspector: component tree, live state editing, provide/inject, Pinia and Vue Router.",
-      version: "1.0.0",
       author: "ARCTURUS",
       permissions: ["storage"],
       host_permissions: ["<all_urls>"],

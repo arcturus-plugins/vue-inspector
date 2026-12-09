@@ -311,11 +311,50 @@ export async function reveal(uid = selectedUid.value) {
 
 export async function startPicker() {
   try {
+    clearPreviewHighlight();
     await transport.call("picker:start");
     pickerActive.value = true;
   } catch (error) {
     toast.error((error as Error).message);
   }
+}
+
+/* --------------------------- hover preview in page ------------------------ */
+
+let hoverUid = 0;
+let hoverTimer: number | undefined;
+let hoverClearTimer: number | undefined;
+
+/** Mirrors DevTools: hovering a tree row outlines the component in the page. */
+export function previewHighlight(uid: number) {
+  if (!uid || pickerActive.value) return;
+  if (hoverClearTimer) {
+    window.clearTimeout(hoverClearTimer);
+    hoverClearTimer = undefined;
+  }
+  if (hoverUid === uid) return;
+  hoverUid = uid;
+  if (hoverTimer) window.clearTimeout(hoverTimer);
+  // Coalesce fast pointer movement across rows into a single round trip.
+  hoverTimer = window.setTimeout(() => {
+    hoverTimer = undefined;
+    if (hoverUid !== uid) return;
+    transport.call("component:highlight", { appId: appId.value, uid }).catch(() => undefined);
+  }, 70);
+}
+
+export function clearPreviewHighlight() {
+  if (hoverTimer) {
+    window.clearTimeout(hoverTimer);
+    hoverTimer = undefined;
+  }
+  if (!hoverUid) return;
+  hoverUid = 0;
+  if (hoverClearTimer) window.clearTimeout(hoverClearTimer);
+  hoverClearTimer = window.setTimeout(() => {
+    hoverClearTimer = undefined;
+    transport.call("component:unhighlight").catch(() => undefined);
+  }, 40);
 }
 
 export async function stopPicker() {

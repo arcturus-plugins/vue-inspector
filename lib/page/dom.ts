@@ -145,7 +145,10 @@ export function showBox(el: Element, text: string, pinned = false) {
   parts.box.classList.toggle("pinned", pinned);
   parts.label.style.display = "block";
   parts.label.innerHTML = text;
-  const labelTop = rect.top > 24 ? rect.top - 20 : rect.bottom + 2;
+  const labelTop = Math.max(
+    4,
+    Math.min(window.innerHeight - 24, rect.top > 24 ? rect.top - 20 : rect.bottom + 2),
+  );
   parts.label.style.left = `${Math.max(4, Math.min(rect.left, window.innerWidth - 220))}px`;
   parts.label.style.top = `${labelTop}px`;
 }
@@ -154,6 +157,20 @@ export function hideBox() {
   if (!overlay) return;
   overlay.box.style.display = "none";
   overlay.label.style.display = "none";
+  boxVersion += 1;
+}
+
+/** Draws the inspect box without scrolling the page (used for tree hover). */
+export function showHighlight(el: Element, label: string, duration = 3000) {
+  showBox(el, label);
+  const version = boxVersion;
+  window.setTimeout(() => {
+    if (version === boxVersion) hideBox();
+  }, duration);
+}
+
+export function clearHighlight() {
+  hideBox();
 }
 
 export function showTip(visible: boolean) {

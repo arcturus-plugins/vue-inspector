@@ -3,10 +3,12 @@ import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from "vue"
 import { ChevronsDownUp, ChevronsUpDown, ChevronRight, Copy, Crosshair, Search, X } from "lucide-vue-next";
 import { toast } from "vue-sonner";
 import {
+  clearPreviewHighlight,
   collapseAll,
   expandAll,
   expanded,
   hideBuiltins,
+  previewHighlight,
   reveal,
   select,
   selectedUid,
@@ -77,11 +79,13 @@ onBeforeUnmount(() => {
   observer?.disconnect();
   window.removeEventListener("keydown", onGlobalKey);
   document.removeEventListener("click", closeMenu);
+  clearPreviewHighlight();
 });
 
 function onScroll(event: Event) {
   scrollTop.value = (event.target as HTMLElement).scrollTop;
   closeMenu();
+  clearPreviewHighlight();
 }
 
 function onGlobalKey(event: KeyboardEvent) {
@@ -229,6 +233,7 @@ function clearFilter() {
       aria-label="Component tree"
       @scroll="onScroll"
       @keydown="onKeyNav"
+      @mouseleave="clearPreviewHighlight"
     >
       <div :style="{ height: `${totalHeight}px` }">
         <div :style="{ transform: `translateY(${startIndex * ROW_HEIGHT}px)` }">
@@ -246,6 +251,8 @@ function clearFilter() {
             :style="{ paddingLeft: `${4 + node.depth * 12}px` }"
             @click="rowClick(node)"
             @dblclick="reveal(node.uid)"
+            @mouseenter="previewHighlight(node.uid)"
+            @mouseleave="clearPreviewHighlight"
             @contextmenu="openMenu($event, node)"
           >
             <button

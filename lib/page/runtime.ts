@@ -1,6 +1,14 @@
 /* MAIN-world runtime: responds to panel RPC and drives the element picker. */
 import type { PageInfo } from "@lib/types";
-import { cancelPicker, elementOfInstance, highlightElement, instanceFromElement, startPicker } from "@page/dom";
+import {
+  cancelPicker,
+  clearHighlight,
+  elementOfInstance,
+  highlightElement,
+  instanceFromElement,
+  showHighlight,
+  startPicker,
+} from "@page/dom";
 import { emitEvent, post } from "@page/channel";
 import {
   apiModeOf,
@@ -14,7 +22,6 @@ import {
   findAppByRoot,
   instanceByUid,
   listApps,
-  nameOf,
   resolveElementUid,
   vueVersion,
 } from "@page/tree";
@@ -94,12 +101,42 @@ function resolvePicked(el: Element) {
   return { uid: ensureUid(legacy, app), name: displayNameOf(legacy), appId: app.id };
 }
 
+/** Hidden components (announcers, 0×0 wrappers) still need a visible outline. */
+function visibleAncestor(el: Element | null): Element | null {
+  let node: Element | null = el;
+  let guard = 0;
+  while (node && guard++ < 12) {
+    const rect = node.getBoundingClientRect();
+    if (rect.width >= 8 && rect.height >= 8) return node;
+    node = node.parentElement;
+  }
+  return null;
+}
+
+function anchorFor(uid: number): Element | null {
+  const el = elementOf(uid);
+  const visible = visibleAncestor(el);
+  if (visible) return visible;
+  let inst = instanceByUid(uid)?.parent;
+  let guard = 0;
+  while (inst && guard++ < 30) {
+    const candidate = visibleAncestor(elementOfInstance(inst));
+    if (candidate) return candidate;
+    inst = inst.parent;
+  }
+  return el;
+}
+
+function boxLabel(uid: number, el: Element): string {
+  const rect = el.getBoundingClientRect();
+  return `<b>&lt;${componentLabel(uid)}&gt;</b><span class="dim">${Math.round(rect.width)} × ${Math.round(rect.height)}</span>`;
+}
+
 function reveal(uid: number) {
   const el = elementOf(uid);
   if (!el) throw new Error("Element is not in the document");
-  const inst = instanceByUid(uid);
-  const name = inst ? nameOf(inst.type) : "component";
-  highlightElement(el, `<b>&lt;${name}&gt;</b>`);
+  const anchor = anchorFor(uid) || el;
+  highlightElement(anchor, boxLabel(uid, anchor));
   return { ok: true };
 }
 
@@ -158,6 +195,19 @@ const handlers: Record<string, (params: any) => unknown> = {
   },
 
   "component:reveal": (params) => reveal(Number(params?.uid)),
+
+  "component:highlight": (params) => {
+    const uid = Number(params?.uid);
+    const anchor = anchorFor(uid);
+    if (!anchor) return { ok: false };
+    showHighlight(anchor, boxLabel(uid, anchor));
+    return { ok: true };
+  },
+
+  "component:unhighlight": () => {
+    clearHighlight();
+    return { ok: true };
+  },
 
   "component:uidOfElement": (params) => {
     const el = document.querySelector(params?.selector);

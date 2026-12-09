@@ -16,6 +16,7 @@
 **Components**
 
 - 组件树：过滤、展开/折叠全部、键盘导航、右键菜单（选中 / 页面高亮 / 复制名称 / 复制文件路径）、KeepAlive 缓存节点标记。
+- 鼠标悬停树节点，页面立即描出对应组件边界并标注 `<组件名> 宽 × 高`；组件自身不可见（0×0、`display:none`、公告类组件）时自动退到最近可见的父容器描边。点击选中，双击滚动定位。
 - 左右拖拽调整树宽度（180–560px，双击分割线复位，宽度记忆在本地）。
 - 详情标签页：Overview / Props / State / Provide-Inject / Events / DOM。
 - 值与官方 DevTools 一致标注响应式类型：`(Ref)` `(Computed)` `(ShallowRef)` `(Reactive)` `(Readonly)`，生产构建同样可识别。

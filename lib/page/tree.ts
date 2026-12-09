@@ -49,8 +49,37 @@ function topElements(vnode: any, guard = 0): Element[] {
   return out.slice(0, 32);
 }
 
+function deepFirstElement(vnode: any, guard = 0): Element | null {
+  if (!vnode || typeof vnode !== "object" || guard > 24) return null;
+  const el = vnode.el as Node | null;
+  if (el && el.nodeType === 1) return el as Element;
+  if (vnode.component) {
+    const found = deepFirstElement(vnode.component.subTree, guard + 1);
+    if (found) return found;
+  }
+  if (Array.isArray(vnode.children)) {
+    for (const child of vnode.children) {
+      const found = deepFirstElement(child, guard + 1);
+      if (found) return found;
+    }
+  }
+  if (vnode.ssContent) {
+    const found = deepFirstElement(vnode.ssContent, guard + 1);
+    if (found) return found;
+  }
+  if (vnode.suspense?.activeBranch) {
+    const found = deepFirstElement(vnode.suspense.activeBranch, guard + 1);
+    if (found) return found;
+  }
+  return null;
+}
+
 function indexElements(inst: any, uid: number, depth: number) {
-  const els = topElements(inst?.subTree);
+  let els = topElements(inst?.subTree);
+  if (!els.length) {
+    const first = deepFirstElement(inst?.subTree);
+    if (first) els = [first];
+  }
   if (!els.length) return;
   rootElsByUid.set(uid, els);
   depthByUid.set(uid, depth);
@@ -463,5 +492,12 @@ export function findAppByRoot(inst: any): AppEntry | null {
 export function elementOf(uid: number): Element | null {
   const inst = instances.get(uid);
   if (!inst) return null;
-  return firstElement(inst.subTree) || (inst.vnode?.el?.nodeType === 1 ? inst.vnode.el : null);
+  const roots = topElements(inst.subTree);
+  if (roots.length) return roots[0] || null;
+  const deep = deepFirstElement(inst.subTree);
+  if (deep) return deep;
+  const loose = firstElement(inst.subTree);
+  if (loose) return loose;
+  const own = inst.vnode?.el as Node | undefined;
+  return own && own.nodeType === 1 ? (own as Element) : null;
 }

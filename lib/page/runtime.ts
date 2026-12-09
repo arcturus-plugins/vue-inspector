@@ -284,9 +284,34 @@ function handleCall(id: string, method: string, params: any) {
   }
 }
 
+/**
+ * Console handle: the panel's copy buttons paste expressions that point here, so
+ * a pasted line returns the real instance instead of relying on
+ * `__vueParentComponent`, which production builds never write.
+ */
+function installConsoleApi() {
+  const api = {
+    apps: () => listApps().map((entry) => ({ id: entry.id, name: entry.name, mount: entry.mount, version: entry.version, api: entry.api, components: entry.components, vue2: false })),
+    component: (uid: number) => instanceByUid(Number(uid)) || null,
+    element: (uid: number) => {
+      const inst = instanceByUid(Number(uid));
+      return inst ? elementOfInstance(inst) : null;
+    },
+    componentOf: (el: Element | null) => (el ? instanceByUid(resolveElementUid(el)) || null : null),
+    uid: (el: Element | null) => (el ? resolveElementUid(el) : 0),
+  };
+  try {
+    (window as any).__vueInspector = api;
+  } catch {
+    /* a hostile page may freeze window */
+  }
+}
+
 function bootstrap() {
   if ((window as any)[RUNTIME_KEY]) return;
   (window as any)[RUNTIME_KEY] = true;
+
+  installConsoleApi();
 
   // Registered before any page script so inspect mode always wins the gesture.
   installPickerGuards();

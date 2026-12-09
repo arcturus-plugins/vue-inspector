@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, nextTick, ref, watch } from "vue";
-import { Check, Code2, Copy, Crosshair, MousePointerClick, Terminal } from "lucide-vue-next";
+import { Check, Code2, Component, Copy, Crosshair, MousePointerClick, Terminal } from "lucide-vue-next";
 import { toast } from "vue-sonner";
 import type { ComponentDetails } from "@lib/types";
 import { transport } from "@panel/transport";
@@ -118,6 +118,13 @@ async function copyJs() {
   await copy(jsSnippet.value, "JS");
 }
 
+/** The component instance itself, via the console API the page runtime exposes. */
+const vueSnippet = computed(() => `window.__vueInspector.component(${props.details.uid})`);
+
+async function copyVue() {
+  await copy(vueSnippet.value, "Vue");
+}
+
 async function copy(text: string, label: string) {
   await navigator.clipboard?.writeText(text);
   copied.value = label;
@@ -166,6 +173,11 @@ async function inspectInElements() {
         <Check v-if="copied === 'JS'" class="h-3 w-3 text-success" />
         <Terminal v-else class="h-3 w-3" />
         Copy JS
+      </Button>
+      <Button variant="ghost" size="xs" @click="copyVue" :title="vueSnippet">
+        <Check v-if="copied === 'Vue'" class="h-3 w-3 text-success" />
+        <Component v-else class="h-3 w-3" />
+        Copy Vue
       </Button>
     </div>
 

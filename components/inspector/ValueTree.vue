@@ -27,7 +27,6 @@ const emit = defineEmits<{
   json: [path: Array<string | number>, value: unknown];
 }>();
 
-const expanded = ref(props.defaultExpanded || (props.depth === 0 && props.kind !== "function"));
 const editing = ref(false);
 const draft = ref("");
 const input = ref<HTMLInputElement | null>(null);
@@ -38,11 +37,19 @@ const tagged = computed(() => {
   return typeof value.__type === "string" ? value.__type : "";
 });
 
-/** DOM nodes and component instances print as a single `<tag>` / `<Comp>` leaf. */
+/** DOM nodes print as `<ul>`; components as `<Name>` but still expand to their data. */
 const isNode = computed(() => tagged.value === "Node");
 const isComponent = computed(() => tagged.value === "Component");
 
-const container = computed(() => !isNode.value && !isComponent.value && ["object", "array"].includes(props.kind) && props.value !== null);
+const componentChildren = computed<Record<string, unknown>>(() => (isComponent.value ? ((props.value as any).children || {}) : {}));
+
+const container = computed(() => {
+  if (isNode.value) return false;
+  if (isComponent.value) return Object.keys(componentChildren.value).length > 0;
+  return ["object", "array"].includes(props.kind) && props.value !== null;
+});
+
+const expanded = ref(props.defaultExpanded || (props.depth === 0 && props.kind !== "function" && tagged.value !== "Component" && tagged.value !== "Node"));
 
 /** Functions arrive as `{ __type: "Function", name, src }` so we can show `ƒ name()` and the source. */
 const isFunction = computed(() => props.kind === "function" && !!props.value && typeof props.value === "object");
@@ -66,6 +73,15 @@ const childCount = computed(() => {
 
 const children = computed<Array<{ key: string; value: unknown; kind: ValueKind; label: string; path: Array<string | number> }>>(() => {
   if (!container.value) return [];
+  if (isComponent.value) {
+    return Object.keys(componentChildren.value).map((key) => ({
+      key,
+      label: key,
+      value: componentChildren.value[key],
+      kind: kindOfSerialized(componentChildren.value[key]),
+      path: [...props.path, key],
+    }));
+  }
   if (props.kind === "array") {
     return (props.value as unknown[]).map((item, index) => ({
       key: String(index),
@@ -244,7 +260,7 @@ function onKeydown(event: KeyboardEvent) {
           @dblclick.stop="startEdit"
           @click="container && (expanded = !expanded)"
         >
-          <span v-if="container">{{ containerLabel }}</span>
+          <span v-if="container && !isComponent && !isNode">{{ containerLabel }}</span>
           <span v-else>{{ displayValue }}</span>
         </button>
         <span v-if="rx" class="shrink-0 font-mono text-[10px] leading-[16px] text-secondary/85">({{ rx }})</span>
@@ -295,8 +311,8 @@ function onKeydown(event: KeyboardEvent) {
         :kind="child.kind"
         :path="child.path"
         :depth="depth + 1"
-        :editable="editable"
-        :allow-remove="allowRemove && editable"
+        :editable="isComponent ? false : editable"
+        :allow-remove="allowRemove && editable && !isComponent"
         :source="source"
         @commit="(path, value, remove) => emit('commit', path, value, remove)"
         @json="(path, value) => emit('json', path, value)"

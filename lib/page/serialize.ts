@@ -6,8 +6,36 @@ const MAX_DEPTH = 6;
 const MAX_FN_SRC = 4000;
 
 /**
- * Names a Vue component instance (internal instance or its public proxy) so the
- * panel can print `<ElOnlyChild>` instead of 58 internal keys.
+ * Component instances expand to their own data — props, setup state and the
+ * values they provide — instead of the 58 internal keys of the instance object,
+ * which is what the official DevTools shows too.
+ */
+function describeComponent(value: any, depth: number, seen: WeakSet<object>): unknown {
+  const inst = value.$ && value.$.type ? value.$ : value;
+  const name = componentNameOf(inst) || "Anonymous";
+  let children: Record<string, unknown> | undefined;
+  try {
+    const merged: Record<string, unknown> = {};
+    const props = inst.props || {};
+    for (const key of Object.keys(props).slice(0, 40)) merged[key] = toSerializable(props[key], depth + 1, seen);
+    const state = inst.setupState || inst.data || {};
+    for (const key of Object.keys(state).slice(0, 40)) {
+      if (key in merged) continue;
+      merged[key] = toSerializable(state[key], depth + 1, seen);
+    }
+    const provides = inst.provides || {};
+    const provided: Record<string, unknown> = {};
+    for (const key of Object.keys(provides).slice(0, 20)) provided[key] = toSerializable(provides[key], depth + 1, seen);
+    if (Object.keys(provided).length) merged.provided = provided;
+    children = merged;
+  } catch {
+    children = undefined;
+  }
+  return children && Object.keys(children).length ? { __type: "Component", name, children } : { __type: "Component", name };
+}
+
+/**
+ * Names a Vue component instance (internal instance or its public proxy).
  */
 export function componentNameOf(value: any): string {
   try {
@@ -85,7 +113,7 @@ export function toSerializable(value: unknown, depth = 0, seen = new WeakSet<obj
       return { __type: "Node", label: nodeLabelOf(obj) || "<node>" };
     }
     const compName = componentNameOf(obj);
-    if (compName) return { __type: "Component", name: compName };
+    if (compName) return describeComponent(obj, depth, seen);
     if (obj instanceof Map) {
       const out: Record<string, unknown> = {};
       let count = 0;
@@ -269,6 +297,9 @@ export function makeEntry(key: string, value: unknown, source: string, editable:
   } catch {
     type = "Unknown";
   }
+  // A component instance would otherwise be labelled "Object", which hides what it is.
+  if (serialized && typeof serialized === "object" && (serialized as any).__type === "Component") type = "Component";
+  if (serialized && typeof serialized === "object" && (serialized as any).__type === "Node") type = "Element";
 
   const entry: ValueEntry = {
     key,

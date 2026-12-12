@@ -1,25 +1,33 @@
 @import "tailwindcss";
 
 @font-face {
-  font-family: "Inter";
+  font-family: "JetBrains Mono";
   font-style: normal;
-  font-weight: 400 600;
+  font-weight: 400;
   font-display: swap;
-  src: url("/fonts/inter-latin.woff2") format("woff2");
+  src: url("/fonts/jetbrains-mono-regular.woff2") format("woff2");
 }
 
 @font-face {
   font-family: "JetBrains Mono";
   font-style: normal;
-  font-weight: 400 600;
+  font-weight: 500;
   font-display: swap;
-  src: url("/fonts/jetbrains-mono-latin.woff2") format("woff2");
+  src: url("/fonts/jetbrains-mono-medium.woff2") format("woff2");
+}
+
+@font-face {
+  font-family: "JetBrains Mono";
+  font-style: normal;
+  font-weight: 600;
+  font-display: swap;
+  src: url("/fonts/jetbrains-mono-semibold.woff2") format("woff2");
 }
 
 @custom-variant dark (&:where(.dark, .dark *));
 
 @theme inline {
-  --font-sans: "Inter", "Segoe UI", system-ui, -apple-system, sans-serif;
+  --font-sans: "JetBrains Mono", "Cascadia Mono", "SFMono-Regular", ui-monospace, Menlo, monospace;
   --font-mono: "JetBrains Mono", "Cascadia Mono", "SFMono-Regular", ui-monospace, Menlo, monospace;
 
   --color-surface: var(--vi-surface);
@@ -51,6 +59,8 @@
   --color-syntax-string: var(--vi-syntax-string);
   --color-syntax-number: var(--vi-syntax-number);
   --color-syntax-boolean: var(--vi-syntax-boolean);
+  --color-syntax-tag: var(--vi-syntax-tag);
+  --color-syntax-attr: var(--vi-syntax-attr);
   --color-vue: #10b981;
 
   --radius-sm: 4px;
@@ -86,6 +96,8 @@
   --vi-syntax-string: #047857;
   --vi-syntax-number: #1d4ed8;
   --vi-syntax-boolean: #7c3aed;
+  --vi-syntax-tag: #86198f;
+  --vi-syntax-attr: #92400e;
 }
 
 .dark {
@@ -115,6 +127,8 @@
   --vi-syntax-string: #34d399;
   --vi-syntax-number: #60a5fa;
   --vi-syntax-boolean: #a78bfa;
+  --vi-syntax-tag: #e879f9;
+  --vi-syntax-attr: #fbbf24;
 }
 
 @layer base {
@@ -186,9 +200,79 @@
     outline-offset: 1px;
   }
 
+  .no-scrollbar {
+    scrollbar-width: none;
+    -ms-overflow-style: none;
+  }
   .no-scrollbar::-webkit-scrollbar {
     display: none;
   }
+}
+
+/* --- toasts -------------------------------------------------------------
+   sonner ships a 356px-wide, 13px system-font toast. Inside a devtools panel
+   that reads as a foreign element: too wide for a one-line message, text
+   pinned to the left of a mostly empty box, and a font that is not the panel's.
+   Here the toast hugs its message and centres itself in the stack. */
+[data-sonner-toaster][data-y-position] {
+  font-family: var(--font-sans);
+  --normal-bg: var(--vi-surface);
+  --normal-text: var(--vi-on-surface);
+  --normal-border: var(--vi-outline-variant);
+  --success-text: var(--vi-success-fg);
+  --error-text: var(--vi-danger-fg);
+  --border-radius: 6px;
+}
+
+[data-sonner-toaster] [data-sonner-toast][data-styled="true"] {
+  left: 0;
+  right: 0;
+  margin-inline: auto;
+  width: fit-content;
+  max-width: min(320px, calc(100vw - 16px));
+  padding: 7px 10px;
+  gap: 7px;
+  font-family: var(--font-sans);
+  font-size: 11px;
+  line-height: 16px;
+  border-radius: 6px;
+  background: var(--vi-surface);
+  border: 1px solid var(--vi-outline-variant);
+  color: var(--vi-on-surface);
+  box-shadow: 0 8px 26px -14px rgba(0, 0, 0, 0.5);
+  transition:
+    transform 320ms cubic-bezier(0.16, 1, 0.3, 1),
+    opacity 240ms ease-out,
+    height 260ms cubic-bezier(0.16, 1, 0.3, 1),
+    box-shadow 200ms ease;
+}
+
+[data-sonner-toaster] [data-sonner-toast][data-styled="true"] [data-icon] {
+  width: 14px;
+  height: 14px;
+  margin: 0;
+}
+
+[data-sonner-toaster] [data-sonner-toast][data-styled="true"] [data-icon] svg {
+  width: 14px;
+  height: 14px;
+}
+
+[data-sonner-toaster] [data-sonner-toast][data-styled="true"][data-type="success"] [data-icon] {
+  color: var(--vi-success-fg);
+}
+
+[data-sonner-toaster] [data-sonner-toast][data-styled="true"][data-type="error"] [data-icon] {
+  color: var(--vi-danger-fg);
+}
+
+[data-sonner-toaster] [data-sonner-toast][data-styled="true"] [data-title] {
+  font-size: 11px;
+  font-weight: 500;
+}
+
+.dark [data-sonner-toaster] [data-sonner-toast][data-styled="true"] {
+  background: var(--vi-container);
 }
 
 /* row hover/selection shared by tree and value lists */
@@ -198,4 +282,125 @@
 
 .row-selected {
   background: var(--vi-container-high);
+}
+
+/* shared hover lift for clickable cards */
+.card-lift {
+  transition:
+    transform 180ms cubic-bezier(0.16, 1, 0.3, 1),
+    border-color 180ms ease,
+    box-shadow 180ms ease;
+}
+
+.card-lift:hover {
+  transform: translateY(-1px);
+  box-shadow: 0 6px 18px -10px rgba(0, 0, 0, 0.45);
+}
+
+.card-lift:active {
+  transform: translateY(0) scale(0.995);
+}
+
+/* --- entrance animations for surfaces reka-ui mounts/unmounts itself -------
+   Dialogs, tooltips and context menus are teleported and destroyed on close,
+   so motion-v cannot drive them: these run purely on CSS, on mount. */
+@keyframes vi-fade-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes vi-pop-in {
+  from {
+    opacity: 0;
+    transform: translateY(-3px) scale(0.96);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes vi-menu-in {
+  from {
+    opacity: 0;
+    transform: translateY(-4px) scale(0.95);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes vi-slide-down {
+  from {
+    opacity: 0;
+    transform: translateY(-100%);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes vi-slide-up {
+  from {
+    opacity: 0;
+    transform: translateY(100%);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes vi-float {
+  0%,
+  100% {
+    transform: translateY(0);
+  }
+  50% {
+    transform: translateY(-3px);
+  }
+}
+
+.anim-fade-in {
+  animation: vi-fade-in 180ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.anim-pop-in {
+  animation: vi-pop-in 200ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.anim-menu-in {
+  animation: vi-menu-in 160ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.anim-slide-down {
+  animation: vi-slide-down 200ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.anim-slide-up {
+  animation: vi-slide-up 200ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.anim-float {
+  animation: vi-float 2.8s ease-in-out infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .anim-fade-in,
+  .anim-pop-in,
+  .anim-menu-in,
+  .anim-slide-down,
+  .anim-slide-up {
+    animation-duration: 1ms;
+  }
+
+  .anim-float {
+    animation: none;
+  }
 }

@@ -122,7 +122,7 @@ function ensureOverlay(): OverlayParts {
       position: fixed; left: 50%; bottom: 14px; transform: translateX(-50%);
       display: none; box-sizing: border-box; align-items: center; gap: 8px;
       padding: 5px 10px; border-radius: 6px; background: #18181b; color: #e4e4e7;
-      font: 400 11px/16px "Inter", system-ui, sans-serif;
+      font: 400 11px/16px "JetBrains Mono", monospace;
       box-shadow: 0 6px 20px rgba(0,0,0,.35); pointer-events: none;
     }
     .tip span { color: #a1a1aa; }
@@ -202,7 +202,11 @@ export function highlightElement(el: Element | null, label: string, duration = 1
 }
 
 export interface PickerOptions {
-  resolve: (el: Element) => { uid: number; name: string; appId: string } | null;
+  /**
+   * `deep` marks the one-shot lookups (press / click): they may run the expensive
+   * containment fallback. Hover passes `false` because it fires per pointermove.
+   */
+  resolve: (el: Element, deep: boolean) => { uid: number; name: string; appId: string } | null;
   elementOf?: (uid: number) => Element | null;
   onPick: (result: { uid: number; name: string; appId: string }) => void;
   onCancel: () => void;
@@ -290,11 +294,11 @@ export function startPicker(options: PickerOptions) {
   let done = false;
   let cursorStyle: HTMLStyleElement | null = null;
 
-  const resolveAt = (event: PointerEvent | MouseEvent) => {
+  const resolveAt = (event: PointerEvent | MouseEvent, deep: boolean) => {
     if (done) return null;
     const target = document.elementFromPoint(event.clientX, event.clientY) as Element | null;
     if (!target || target === parts.root || parts.root.contains(target)) return null;
-    const hit = options.resolve(target);
+    const hit = options.resolve(target, deep);
     if (!hit) {
       current = null;
       hideBox();
@@ -323,7 +327,7 @@ export function startPicker(options: PickerOptions) {
 
   const commit = (event?: MouseEvent) => {
     if (done) return;
-    const hit = current || (event ? resolveAt(event) : null);
+    const hit = current || (event ? resolveAt(event, true) : null);
     if (!hit) {
       // Nothing to inspect here: still stop the gesture from reaching the page.
       return;
@@ -343,13 +347,13 @@ export function startPicker(options: PickerOptions) {
   activePicker = {
     move: (event) => {
       if (done) return;
-      resolveAt(event);
+      resolveAt(event, false);
     },
     block: (event) => {
       if (done) return;
       const type = event.type;
       if (type === "pointerdown") {
-        resolveAt(event as PointerEvent);
+        resolveAt(event as PointerEvent, true);
         return;
       }
       if (type === "pointerup" || type === "click") {

@@ -53,6 +53,7 @@ export interface AppInfo {
   router: boolean;
   piniaVersion?: string;
   routerVersion?: string;
+  vue2?: boolean;
   updatedAt: number;
 }
 

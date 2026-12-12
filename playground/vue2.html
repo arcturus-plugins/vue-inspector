@@ -1,0 +1,100 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <title>Vue 2 Playground</title>
+    <script src="https://cdn.jsdelivr.net/npm/vue@2.7.16/dist/vue.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/vue-router@3.6.5/dist/vue-router.js"></script>
+    <style>
+      body { font-family: system-ui, sans-serif; margin: 0; padding: 16px; color: #18181b; }
+      .card { border: 1px solid #e4e4e7; border-radius: 8px; padding: 12px; margin: 8px 0; }
+      nav a { margin-right: 12px; color: #10b981; }
+    </style>
+  </head>
+  <body>
+    <div id="app">
+      <h1>Vue 2.7 Inspector Playground</h1>
+      <nav>
+        <router-link to="/">Home</router-link>
+        <router-link to="/profile">Profile</router-link>
+      </nav>
+
+      <counter :initial="3" @add="onAdd" />
+      <greeting :name="name" />
+      <deep-panel />
+
+      <router-view class="card" />
+
+      <p>Shared provided value: {{ shared }}</p>
+    </div>
+
+    <script>
+      const Counter = {
+        props: { initial: { type: Number, default: 0 } },
+        data() {
+          return { count: this.initial, step: 1 };
+        },
+        computed: {
+          doubled() {
+            return this.count * 2;
+          },
+        },
+        methods: {
+          increment() {
+            this.count += this.step;
+            this.$emit("add", this.count);
+          },
+        },
+        template: `
+          <div class="card">
+            <strong>Counter</strong> · count {{ count }} · doubled {{ doubled }}
+            <button @click="increment">+{{ step }}</button>
+          </div>
+        `,
+      };
+
+      const Greeting = {
+        props: { name: String },
+        data() {
+          return { muted: false };
+        },
+        template: `<div class="card">Hello, {{ name }}!</div>`,
+      };
+
+      const DeepPanel = {
+        inject: ["shared"],
+        data() {
+          return { local: "nested value" };
+        },
+        template: `<div class="card">Deep panel · inject {{ shared }} · {{ local }}</div>`,
+      };
+
+      const Home = { template: `<div>Home view · routed content</div>` };
+      const Profile = { template: `<div>Profile view</div>` };
+
+      const router = new VueRouter({
+        routes: [
+          { path: "/", component: Home },
+          { path: "/profile", component: Profile },
+        ],
+      });
+
+      new Vue({
+        el: "#app",
+        router,
+        provide() {
+          return { shared: "provided-by-root" };
+        },
+        data() {
+          return { name: "Vue 2", totalAdds: 0 };
+        },
+        methods: {
+          onAdd(value) {
+            this.totalAdds = value;
+          },
+        },
+        components: { Counter, Greeting, DeepPanel },
+      });
+    </script>
+  </body>
+</html>

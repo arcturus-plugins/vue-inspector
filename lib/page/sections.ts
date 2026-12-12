@@ -91,7 +91,8 @@ function isComponentDefinition(value: unknown): boolean {
  * raw vnode props, which are plain data.
  */
 function readProps(inst: any): SectionData {
-  const section = buildSection(inst?.props, "prop", true);
+  // Props flow down one way in both Vue 2 and Vue 3; never offer editing them.
+  const section = buildSection(inst?.props, "prop", false);
   const broken = !section.entries.length || section.entries.every((entry) => String(entry.preview).startsWith("[unreadable"));
   if (!broken) return section;
   try {
@@ -108,7 +109,7 @@ function readProps(inst: any): SectionData {
         /* skip */
       }
     }
-    const fallback = buildSection(filtered, "prop", true);
+    const fallback = buildSection(filtered, "prop", false);
     return fallback.entries.length ? fallback : section;
   } catch {
     return section;
@@ -303,10 +304,132 @@ function sortProvideEntries(entries: ValueEntry[]): ValueEntry[] {
     .map((item) => item.entry);
 }
 
+/* --------------------------------- Vue 2 ---------------------------------- */
+
+function readPropsVue2(vm: any): SectionData {
+  // Vue 2 props flow down one way; never offer editing them from the inspector.
+  return buildSection(vm.$props || {}, "prop", false);
+}
+
+function stateSectionVue2(vm: any): SectionData {
+  const entries: ValueEntry[] = [];
+  const data = vm.$data || {};
+  entries.push(...buildSection(data, "data", true).entries);
+
+  const computed = vm.$options?.computed;
+  if (computed && typeof computed === "object") {
+    for (const key of Object.keys(computed)) {
+      if (entries.some((entry) => entry.key === key)) continue;
+      try {
+        entries.push(makeEntry(key, unwrap(vm[key]), "computed", false, "Computed"));
+      } catch {
+        /* computed may throw */
+      }
+    }
+  }
+  return { entries, count: entries.length, note: entries.some((e) => e.kind === "function") ? "Functions are listed but not editable." : undefined };
+}
+
+function provideSectionVue2(vm: any): SectionData {
+  const entries: ValueEntry[] = [];
+  const own: Record<PropertyKey, unknown> = vm._provided || {};
+  for (const key of Object.keys(own)) {
+    try {
+      const raw = (own as any)[key];
+      entries.push(makeEntry(key, unwrap(raw), "provide", false, reactiveLabel(raw)));
+    } catch {
+      /* ignore */
+    }
+  }
+
+  const seen = new Set(entries.map((entry) => entry.key));
+  let parent = vm.$parent;
+  let guard = 0;
+  while (parent && guard++ < 60) {
+    const provided = parent._provided as Record<PropertyKey, unknown> | undefined;
+    if (provided) {
+      for (const key of Object.keys(provided)) {
+        if (seen.has(key)) continue;
+        seen.add(key);
+        try {
+          const raw = (provided as any)[key];
+          entries.push(makeEntry(key, unwrap(raw), `inject · ${displayNameOf(parent)}`, false, reactiveLabel(raw)));
+        } catch {
+          /* ignore */
+        }
+      }
+    }
+    parent = parent.$parent;
+  }
+
+  return {
+    entries: sortProvideEntries(entries),
+    count: entries.length,
+    note: entries.some((entry) => entry.source.startsWith("inject")) ? "Values provided by ancestors are read-only here." : undefined,
+  };
+}
+
+function getDetailsVue2(appId: string, vm: any): ComponentDetails | null {
+  const el = elementOfInstance(vm);
+  const dom = describeElement(el);
+  const state = stateSectionVue2(vm);
+  const props = readPropsVue2(vm);
+  const attrs: SectionData = buildSection(vm.$attrs || {}, "attr", false);
+  if (attrs.count) attrs.note = "Attributes and listeners are passed in by the parent — read-only here.";
+
+  const parents: Array<{ uid: number; name: string }> = [];
+  let parent = vm.$parent;
+  let guard = 0;
+  while (parent && guard++ < 60) {
+    parents.unshift({ uid: uidOf(parent), name: displayNameOf(parent) });
+    parent = parent.$parent;
+  }
+
+  const declaredEmits = vm.$options?.emits;
+  const emitNames = Array.isArray(declaredEmits) ? declaredEmits.map(String) : Object.keys(declaredEmits || {});
+  const emits = Array.from(new Set([...Object.keys(vm.$listeners || {}), ...emitNames]));
+
+  return {
+    appId,
+    uid: uidOf(vm),
+    name: displayNameOf(vm),
+    file: fileOf(vm),
+    tag: dom.tag,
+    selector: dom.selector,
+    classes: dom.classes,
+    parents,
+    sections: {
+      props,
+      state: { entries: state.entries, count: state.count, note: state.note },
+      attrs,
+      provide: provideSectionVue2(vm),
+    },
+    emits,
+    slots: Object.keys(vm.$slots || {}),
+    subtree: countVue2Subtree(vm),
+    ownComponents: Array.isArray(vm.$children) ? vm.$children.length : 0,
+    renderMode: "Options API",
+  };
+}
+
+function countVue2Subtree(vm: any): number {
+  let total = 0;
+  const seen = new Set<any>();
+  const walk = (node: any, depth: number) => {
+    if (!node || depth > 300 || seen.has(node)) return;
+    seen.add(node);
+    total += 1;
+    for (const child of Array.isArray(node.$children) ? node.$children : []) walk(child, depth + 1);
+  };
+  walk(vm, 0);
+  return total - 1;
+}
+
 export function getDetails(appId: string, uid: number): ComponentDetails | null {
   const entry = appEntry(appId);
   const inst = instanceByUid(uid);
   if (!entry || !inst) return null;
+  if (isVue2Instance(inst)) return getDetailsVue2(appId, inst);
 
   const el = elementOfInstance(inst);
   const dom = describeElement(el);
@@ -379,6 +502,12 @@ export function getDetails(appId: string, uid: number): ComponentDetails | null 
 }
 
 function resolveRoot(inst: any, section: string, path: Array<string | number>): any {
+  if (isVue2Instance(inst)) {
+    if (section === "props") return inst.$props;
+    if (section === "attrs") return inst.$attrs;
+    if (section === "provide") return inst._provided;
+    if (section === "state") return inst.$data;
+  }
   if (section === "props") return inst.props;
   if (section === "attrs") return inst.attrs;
   if (section === "provide") return inst.provides;
@@ -448,6 +577,7 @@ export function setComponentValue(params: {
   const inst = instanceByUid(params.uid);
   if (!inst) throw new Error("Component is no longer mounted");
   if (params.section === "attrs") throw new Error("Attributes belong to the parent render — edit the parent instead");
+  if (params.section === "props") throw new Error("Props are read-only — edit the parent component instead");
   const root = resolveRoot(inst, params.section, params.path);
   const label = params.path.join(".");
   const before = readPath(root, params.path);
@@ -478,6 +608,7 @@ export function setSectionJson(params: {
 }) {
   const inst = instanceByUid(params.uid);
   if (!inst) throw new Error("Component is no longer mounted");
+  if (params.section === "props") throw new Error("Props are read-only — edit the parent component instead");
   const root = resolveRoot(inst, params.section, []);
   if (!root) throw new Error("Section is not writable");
   const currentKeys = new Set(Object.keys(root).filter((key) => !key.startsWith("__")));
@@ -611,7 +742,8 @@ export function callStoreAction(params: { appId: string; id: string; action: str
 const hookedRouters = new WeakSet<object>();
 
 function routerOf(appId: string): any {
-  return appEntry(appId)?.app?.config?.globalProperties?.$router || null;
+  const entry = appEntry(appId);
+  return entry?.app?.config?.globalProperties?.$router || entry?.root?.$router || null;
 }
 
 function routeSnapshot(route: any) {
@@ -644,6 +776,48 @@ function installRouterHook(appId: string, router: any) {
   }
 }
 
+/** Collapse duplicate slashes and trailing slash so cosmetic variants of the same route merge. */
+function normalizePath(raw: string): string {
+  let p = String(raw || "").trim();
+  p = p.replace(/\/{2,}/g, "/");
+  if (p.length > 1 && p.endsWith("/")) p = p.slice(0, -1);
+  return p || "/";
+}
+
+function routeRecordOf(record: any, currentPaths: Set<string>, resolvedPath?: string): RouteRecord {
+  const path = normalizePath(resolvedPath || "/");
+  const meta = toSerializable(record.meta || {});
+  return {
+    path,
+    name: record.name != null ? String(record.name) : "",
+    fullPath: path,
+    redirect: record.redirect ? String(record.redirect) : undefined,
+    meta,
+    depth: path.split("/").filter(Boolean).length,
+    components: record.components ? Object.keys(record.components).length : 0,
+    matched: currentPaths.has(path),
+  };
+}
+
+/** Vue Router 3 exposes the raw route config (with relative children) instead of `getRoutes()`. */
+function flattenRouteConfig(records: any[], prefix: string, currentPaths: Set<string>, out: RouteRecord[]) {
+  for (const record of records || []) {
+    const raw = record.path == null ? "" : String(record.path);
+    let full: string;
+    if (raw === "") {
+      // Default child route: inherits the parent's path instead of resolving to "/".
+      full = prefix || "/";
+    } else if (raw.startsWith("/")) {
+      full = raw;
+    } else {
+      full = `${prefix.endsWith("/") ? prefix.slice(0, -1) : prefix}/${raw}`;
+    }
+    full = normalizePath(full);
+    out.push(routeRecordOf(record, currentPaths, full));
+    if (Array.isArray(record.children)) flattenRouteConfig(record.children, full, currentPaths, out);
+  }
+}
+
 export function getRouterInfo(appId: string): RouterInfo {
   const router = routerOf(appId);
   if (!router) {
@@ -653,21 +827,27 @@ export function getRouterInfo(appId: string): RouterInfo {
   const current = router.currentRoute?.value || router.currentRoute || null;
   const currentPaths = new Set<string>((current?.matched || []).map((record: any) => String(record.path)));
   const routes: RouteRecord[] = [];
-  const records = typeof router.getRoutes === "function" ? router.getRoutes() : [];
-  for (const record of records) {
-    const path = String(record.path || "/");
-    const meta = toSerializable(record.meta || {});
-    routes.push({
-      path,
-      name: record.name != null ? String(record.name) : "",
-      fullPath: path,
-      redirect: record.redirect ? String(record.redirect) : undefined,
-      meta,
-      depth: path.split("/").filter(Boolean).length,
-      components: record.components ? Object.keys(record.components).length : 0,
-      matched: currentPaths.has(path),
-    });
+  if (typeof router.getRoutes === "function") {
+    // Vue Router 4's matcher already hands back fully resolved paths, so pass them
+    // through — without this every record falls back to "/" and the dedupe below
+    // collapses the whole table into a single row.
+    for (const record of router.getRoutes()) routes.push(routeRecordOf(record, currentPaths, record.path));
+  } else if (Array.isArray(router.options?.routes)) {
+    flattenRouteConfig(router.options.routes, "", currentPaths, routes);
   }
+  // Merge nested default-child routes that resolve to the same path; keep the record
+  // carrying a name / redirect / components over a bare placeholder record.
+  const deduped = new Map<string, RouteRecord>();
+  for (const record of routes) {
+    const existing = deduped.get(record.path);
+    if (!existing) {
+      deduped.set(record.path, record);
+    } else if ((!existing.name && record.name) || (!existing.redirect && record.redirect) || existing.components < record.components) {
+      deduped.set(record.path, record);
+    }
+  }
+  routes.length = 0;
+  routes.push(...deduped.values());
   routes.sort((a, b) => a.path.localeCompare(b.path));
   return {
     available: true,
@@ -689,11 +869,32 @@ export async function routerHistory(appId: string, direction: "back" | "forward"
   if (!router) throw new Error("Vue Router is not installed");
   if (direction === "back") router.back();
   else if (direction === "forward") router.forward();
-  else await router.replace(router.currentRoute.value.fullPath);
+  else await router.replace(router.currentRoute?.value?.fullPath || router.currentRoute.fullPath);
   return { ok: true };
 }
 
 export function routerVersion(appId: string): string {
   const router = routerOf(appId);
   return router?.version ? String(router.version) : "";
+}
+
+/** Temporary diagnostic: dump the raw router config tree and normalized paths. */
+export function debugRouter(appId?: string): unknown {
+  const router = appId ? routerOf(appId) : allApps().map((e) => e.root?.$router || e.app?.config?.globalProperties?.$router).find(Boolean);
+  if (!router) return { available: false };
+  const walk = (records: any[], depth: number): unknown[] =>
+    (records || []).map((r) => ({
+      depth,
+      path: r.path == null ? null : String(r.path),
+      name: r.name != null ? String(r.name) : "",
+      redirect: r.redirect ? String(r.redirect) : "",
+      children: Array.isArray(r.children) ? walk(r.children, depth + 1) : undefined,
+    }));
+  return {
+    available: true,
+    version: router.version || "",
+    hasGetRoutes: typeof router.getRoutes === "function",
+    optionsRoutes: walk(router.options?.routes || [], 0),
+    getRoutesPaths: typeof router.getRoutes === "function" ? router.getRoutes().map((r: any) => String(r.path)) : null,
+  };
 }

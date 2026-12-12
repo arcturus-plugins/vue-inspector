@@ -117,7 +117,9 @@ function indexElements(inst: any, uid: number, depth: number) {
   depthByUid.set(uid, depth);
   for (const el of els) {
     const prev = elementIndex.get(el);
-    if (!prev || prev.depth <= depth) elementIndex.set(el, { uid, depth });
+    // A stale entry (its component was pruned) must not shadow a live, shallower
+    // one, or picking that element resolves to a uid that no longer exists.
+    if (!prev || prev.depth <= depth || !instances.has(prev.uid)) elementIndex.set(el, { uid, depth });
   }
 }
 
@@ -125,8 +127,17 @@ function indexElements(inst: any, uid: number, depth: number) {
  * Maps a clicked element to a component. `__vueParentComponent` only exists in
  * dev builds, so production pages fall back to the root elements collected
  * while building the tree, then to a containment scan for late-mounted nodes.
+ *
+ * `deep` splits two very different callers: hovering the page (`deep = false`)
+ * and acting on one element (`deep = true` — a click, a picker commit, an RPC).
+ * The containment scan is thousands of `contains()` calls over every root, which
+ * is fine once but ran on every pointermove inside static content, where nothing
+ * is ever indexed and the climb always falls through to it. With the scan out of
+ * the hover path, its old 4000-root cap is gone too: that cap silently disabled
+ * picking for late-mounted nodes on large apps, a correctness bug rather than a
+ * perf trade-off.
  */
-export function resolveElementUid(target: Element): number {
+export function resolveElementUid(target: Element, deep = true): number {
   let node: Element | null = target;
   let guard = 0;
   while (node && guard++ < 300) {
@@ -145,7 +156,7 @@ export function resolveElementUid(target: Element): number {
     node = node.parentElement;
   }
 
-  if (rootElsByUid.size && rootElsByUid.size < 4000) {
+  if (deep && rootElsByUid.size) {
     let best = 0;
     let bestDepth = -1;
     for (const [uid, cached] of rootElsByUid) {
@@ -214,6 +225,9 @@ export function ensureUid(inst: any, app: AppEntry | null): number {
   if (!inst) return 0;
   let uid = instanceUids.get(inst);
   if (uid) {
+    // The instance was pruned as unreachable by an earlier refresh; keep the id
+    // the panel already knows and re-attach the strong reference.
+    if (!instances.has(uid)) instances.set(uid, inst);
     if (app && !appByInstance.has(inst)) appByInstance.set(inst, app);
     return uid;
   }
@@ -388,6 +402,27 @@ export function appEntry(id: string): AppEntry | null {
   return apps.find((entry) => entry.id === id) || null;
 }
 
+/**
+ * Whether an app handle is still mounted. Two shapes: a Vue 3 app object keeps
+ * `_instance` and a `_container` that goes away on unmount, while a Vue 2 root
+ * instance only loses its `$el` connection. Shared by `detectApps` (which prunes
+ * dead apps) and by `tree:get`, which checks the one app the panel asked about
+ * instead of rescanning the whole document to find that out.
+ */
+export function appIsAlive(app: any, vue2 = false): boolean {
+  if (!app) return false;
+  if (vue2) {
+    const el = app.$el as Element | undefined;
+    return !el || el.isConnected;
+  }
+  const container = app._container as Element | null;
+  return !(!app._instance && container && !container.isConnected);
+}
+
+export function isEntryAlive(entry: AppEntry): boolean {
+  return appIsAlive(entry.app, entry.vue2);
+}
+
 export function allApps(): AppEntry[] {
   return apps;
 }
@@ -489,9 +524,8 @@ export function detectApps(force = false): AppEntry[] {
   const unique: any[] = [];
   for (const app of found) {
     if (!app || unique.includes(app)) continue;
-    const container = app._container as Element | null;
     // Drop apps that were unmounted (container detached, instance gone).
-    if (!app._instance && container && !container.isConnected) continue;
+    if (!appIsAlive(app)) continue;
     unique.push(app);
   }
 
@@ -513,8 +547,7 @@ export function detectApps(force = false): AppEntry[] {
   });
 
   for (const root of vue2Roots.values()) {
-    const el = root.$el as Element | undefined;
-    if (el && !el.isConnected) continue;
+    if (!appIsAlive(root, true)) continue;
     let entry = entryByApp.get(root);
     if (!entry) {
       const key = appKey(root);
@@ -528,14 +561,37 @@ export function detectApps(force = false): AppEntry[] {
     next.push(entry);
   }
 
+  const previous = apps;
   apps = next;
   if (!apps.length) {
     instances.clear();
     rootElsByUid.clear();
     depthByUid.clear();
-    seq = 0;
+    // `seq` keeps counting on purpose: `instanceUids` is a WeakMap that cannot be
+    // cleared, so rewinding the counter could hand a still-referenced instance's
+    // uid to a new one and leave two ids pointing at the same object.
+  } else if (previous.length !== apps.length || previous.some((entry, index) => entry !== apps[index])) {
+    pruneOrphanApps(next);
   }
   return apps;
+}
+
+/**
+ * An app that unmounted takes its instances with it, and no later buildTree can
+ * reach them: only the survivors get walked. Entry objects are stable for a live
+ * app (`entryByApp`), so identity — not the id, which a remount into the same
+ * container reuses — decides who is still around.
+ */
+function pruneOrphanApps(next: AppEntry[]) {
+  const live = new Set<AppEntry>(next);
+  for (const uid of instances.keys()) {
+    const inst = instances.get(uid);
+    const owner = inst ? appByInstance.get(inst) : null;
+    if (!owner || live.has(owner)) continue;
+    instances.delete(uid);
+    rootElsByUid.delete(uid);
+    depthByUid.delete(uid);
+  }
 }
 
 export function vueVersion(): string {
@@ -670,6 +726,26 @@ function walkVue2(vm: any, app: AppEntry, parent: number, depth: number, out: Tr
   return 1;
 }
 
+/**
+ * Instances that dropped out of the tree are unreachable from the panel, yet the
+ * three strong maps kept every one of them — plus its detached DOM — for the
+ * lifetime of the page, so a long-lived SPA paid for every route it ever
+ * visited. Pruning is per app: building one app's tree must never drop another
+ * app's components. KeepAlive cache entries are already in `live` because
+ * walkVNode registered them as inactive nodes.
+ */
+function pruneAppInstances(app: AppEntry, live: Set<number>) {
+  for (const uid of instances.keys()) {
+    if (live.has(uid)) continue;
+    const inst = instances.get(uid);
+    if (!inst) continue;
+    if (appByInstance.get(inst) !== app) continue;
+    instances.delete(uid);
+    rootElsByUid.delete(uid);
+    depthByUid.delete(uid);
+  }
+}
+
 /** Builds a flat, depth-annotated component tree for one app. */
 export function buildTree(app: AppEntry): TreeNode[] {
   const out: TreeNode[] = [];
@@ -677,9 +753,11 @@ export function buildTree(app: AppEntry): TreeNode[] {
   if (!app.root) return out;
 
   if (app.vue2) {
-    const rootNode = pushNode(out, seen, app.root, app, 0, 0);
-    rootNode.name = appNameOf(app);
-    walkVue2(app.root, app, rootNode.uid, 1, out, seen);
+    // walkVue2 pushes the root itself; do not register it beforehand, or the
+    // seen-set guard short-circuits before its `$children` are walked.
+    walkVue2(app.root, app, 0, 0, out, seen);
+    const rootNode = out[0];
+    if (rootNode) rootNode.name = appNameOf(app);
   } else {
   const rootNode = pushNode(out, seen, app.root, app, 0, 0);
   rootNode.name = appNameOf(app);
@@ -709,6 +787,7 @@ export function buildTree(app: AppEntry): TreeNode[] {
   for (const node of out) {
     if (!node.children && counts.has(node.uid)) node.children = counts.get(node.uid)!;
   }
+  pruneAppInstances(app, seen);
   return out;
 }
 
@@ -779,6 +858,7 @@ export function listApps(): AppInfo[] {
       router: entry.vue2 ? !!root?.$router : !!globalProps?.$router,
       piniaVersion: globalProps?.$pinia?.version,
       routerVersion: globalProps?.$router?.version || root?.$router?.version,
+      vue2: entry.vue2,
       updatedAt: Date.now(),
     };
   });
@@ -806,6 +886,48 @@ export function findAppByRoot(inst: any): AppEntry | null {
   return null;
 }
 
+/** Temporary diagnostic: dump the raw Vue2 `$children` chain the collector sees per app. */
+export function debugAppTree(): Array<{
+  id: string;
+  vue2: boolean;
+  rootName: string;
+  mount: string;
+  subtree: number;
+  treeCount: number;
+  chain: Array<{ depth: number; name: string; children: number; el: string }>;
+  tree: Array<{ depth: number; name: string; children: number }>;
+}> {
+  return apps.map((entry) => {
+    const root = entry.root;
+    const chain: Array<{ depth: number; name: string; children: number; el: string }> = [];
+    const seen = new Set<object>();
+    const walk = (vm: any, depth: number) => {
+      if (!vm || depth > 30 || seen.has(vm)) return;
+      seen.add(vm);
+      const opts = vm.$options || {};
+      chain.push({
+        depth,
+        name: opts.name || opts._componentTag || opts._propName || "(anon)",
+        children: Array.isArray(vm.$children) ? vm.$children.length : 0,
+        el: vm.$el ? String(vm.$el.tagName || "#text") : "",
+      });
+      for (const child of Array.isArray(vm.$children) ? vm.$children : []) walk(child, depth + 1);
+    };
+    walk(root, 0);
+    const tree = buildTree(entry).map((n) => ({ depth: n.depth, name: n.name, children: n.children }));
+    return {
+      id: entry.id,
+      vue2: entry.vue2,
+      rootName: vue2Name(root) || "App",
+      mount: containerLabel(entry.app),
+      subtree: chain.length,
+      treeCount: tree.length,
+      chain,
+      tree,
+    };
+  });
+}
+
 export function elementOf(uid: number): Element | null {
   const inst = instances.get(uid);
   if (!inst) return null;
@@ -816,6 +938,6 @@ export function elementOf(uid: number): Element | null {
   if (deep) return deep;
   const loose = firstElement(inst.subTree);
   if (loose) return loose;
-  const own = inst.vnode?.el as Node | undefined;
+  const own = inst.vnode?.el || inst.el;
   return own && own.nodeType === 1 ? (own as Element) : null;
 }

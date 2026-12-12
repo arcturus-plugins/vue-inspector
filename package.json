@@ -1,8 +1,9 @@
 {
   "name": "vue-inspector",
   "private": true,
-  "version": "1.4.1",
+  "version": "1.4.2",
   "author": "ARCTURUS",
+  "license": "GPL-3.0-only",
   "type": "module",
   "description": "A fast Vue 3 inspector: component tree, live state editing, provide/inject, Pinia and Vue Router inside the DevTools panel.",
   "scripts": {

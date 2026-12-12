@@ -6,12 +6,19 @@
 
 - **零协议往返**：页面运行时直接读取 `app._instance` 与组件子树，不实现 devtools hook 的握手与序列化协议。
 - **按需取数**：`tree:get` 只返回 uid / 名称 / 文件 / props 数量；选中节点后才请求详情，避免一次性序列化整棵树。
+- **按需插桩**：页面加载只做组件检测，第一次打开面板才建树、才给组件包装 `emit`；面板关闭后事件不再序列化、也不再跨进程转发。没人检查的页面基本零开销。
+- **没变化不重传**：树在页面侧做签名比对，结构没变时只回一个几十字节的 `unchanged` 提示，面板跳过 Map 重建与可见节点重算。
 - **虚拟滚动树**：固定 26px 行高，只渲染视口附近的节点，万级节点仍可滚动。
-- **事件合批**：组件 `emit` 在页面内按 200ms 合并、上限 200 条，聊天型应用不会冲垮面板。
-- **DOM 变更驱动刷新**：MutationObserver 350ms 防抖触发增量刷新，而不是定时轮询。
+- **事件合批**：组件 `emit` 在页面内按 200ms 合并、上限 200 条，聊天型应用不会冲垮面板（仅在面板连接时采集）。
+- **DOM 变更驱动刷新**：MutationObserver 350ms 防抖触发增量刷新，而不是定时轮询；且只在有面板连着的标签页上转发。
 - **实测延迟**：工具栏常驻显示最近一次 RPC 往返（本机 3–8ms）。
 
 ## 功能
+
+**Overview**（面板默认落点）
+
+- 应用名与挂载点、Vue 版本与 API 风格、组件数与最大深度、已装插件（Pinia / Vue Router，可直接点进对应模块）、桥接往返延迟。
+- 面板打开时先显示整体 loading，应用列表与首棵树都就绪后一次性出界面；没有 Vue 的页面直接落到空状态。
 
 **Components**
 
@@ -38,7 +45,7 @@
 - 守卫监听器在 `document_start` 就注册到 `window` 捕获阶段，早于任何页面脚本，`pointerdown/pointerup/mousedown/mouseup/click/auxclick/dblclick/dragstart/contextmenu` 全部拦截并 `preventDefault`，所以在链接、卡片、`router-link` 上拾取也不会跳走。
 - 选中后额外吞掉 450ms 内的尾随 `click`（浏览器在 `pointerup` 之后还会补一个 click，这是之前“点元素导致页面跳转”的真因），之后页面交互立即恢复正常。
 
-**其他**：浅色/深色主题（跟随系统、可记忆）、可选自动刷新、隐藏内置组件、Vue 未检测 / 运行时离线 / Vue 2 三种空状态。
+**其他**：浅色/深色主题（跟随系统、可记忆）、可选自动刷新、隐藏内置组件、Vue 未检测 / 运行时离线两种空状态。
 
 ## 生产环境检测
 
@@ -46,9 +53,9 @@
 
 - 组件树直接读 `app._instance` 与 `subTree`；同时为每个组件登记“根 DOM 节点 → uid”索引，拾取时从点击元素向上匹配最近的组件根节点，因此压缩后的生产构建也能定位组件。
 - 组件名被 minify 成匿名时回退显示宿主标签名；`setupState` 里的 ref/computed 通过属性描述符取原始值，徽标照常显示。
-- 面板打开时页面还没挂载：运行时每 500ms 重试一次，面板同步轮询并在 DOM 变化时重扫，挂载后自动出现组件树，不需要手动刷新。
+- 面板打开时页面还没挂载：运行时先按 500ms 重试，未命中就指数退避到 4s（累计约 1 分钟），面板同步轮询并在 DOM 变化时重扫，挂载后自动出现组件树，不需要手动刷新。
 - 挂载点不在 `#app` / 自定义元素 / 开放 Shadow DOM 里也能找到（全文档深度扫描，始终执行并合并结果，不再“找到第一个就收工”）。
-- Vue 2 页面能被识别并给出提示，但暂不提供组件树。
+- Vue 2 页面走一条独立的收集路径（`__vue__` / `$root` / `$children`），组件树、详情（props / data / computed / provide-inject）、拾取器和 Vue Router 3 一样可用；Pinia 依赖 Vue 3 的 `app.config.globalProperties.$pinia`，Vue 2 下不显示。
 
 实测：B 站首页（Vue 3.4.29、427 组件、生产构建、无 hook）冷启动 609ms 出树；在页头点击后能正确选中 `<BiliHeader>` / `<RightChannelList>`；`BiliHeader` 的 State 正确标出 8 个 `(Ref)` / `(Computed)`。
 
@@ -70,7 +77,7 @@
 
 - 更轻：页面运行时约 25KB，整包（含字体、图标）约 490KB，无 devtools kit / 协议包。
 - 更聚焦：只保留 Overview / Components / Pinia / Vue Router 四个模块，不堆 Network、Console、Performance。
-- 取舍：Vue 2 仅提示不支持；Timeline、Router 守卫可视化等官方高级面板未实现。
+- 取舍：Vue 2 的 Pinia 面板不可用；Timeline、Router 守卫可视化等官方高级面板未实现。
 
 ## 安装
 
@@ -111,7 +118,8 @@ pnpm zip          # 生成可分发的 Chrome zip
 
 ## 已知限制
 
-- Vue 2 应用只会显示“Vue 2 runtime 不支持”的提示。
+- Vue 2 的组件顺序取自 `$children`，是挂载序而非渲染序，与真实渲染可能略有出入；Vue 2 下 Pinia 面板不可用。
+- Events 面板从**面板打开后**开始记录组件 `emit`（插桩按需激活，与官方 DevTools 行为一致），打开前的历史事件不会补录。
 - 生产构建没有 `__file`，文件路径显示为 `no source file`，其余功能不受影响。
 - 元素 → 组件索引随组件树刷新重建；若组件在两次刷新之间刚挂载，拾取会退化为一次“根节点包含判断”的兜底扫描。
 - Pinia 的 action 参数需要合法 JSON；暂不支持整段 store state 替换（可逐行编辑）。

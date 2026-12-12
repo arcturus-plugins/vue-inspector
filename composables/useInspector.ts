@@ -14,7 +14,7 @@ import { transport } from "@panel/transport";
 
 export type ModuleId = "overview" | "components" | "pinia" | "router";
 
-export const activeModule = ref<ModuleId>("components");
+export const activeModule = ref<ModuleId>("overview");
 export const connected = ref(false);
 export const booting = ref(true);
 export const errorMessage = ref("");
@@ -137,8 +137,6 @@ export async function refreshApps(silent = false): Promise<void> {
     connected.value = false;
     errorMessage.value = (error as Error).message;
     if (!silent) vue.detected = false;
-  } finally {
-    booting.value = false;
   }
 }
 
@@ -148,7 +146,10 @@ export async function refreshTree(): Promise<void> {
   if (treeLoading.value) return;
   treeLoading.value = true;
   try {
-    const result = await transport.call<{ nodes: TreeNode[]; appId: string; detected: boolean }>("tree:get", { appId: appId.value });
+    const result = await transport.call<{ nodes: TreeNode[]; appId: string; detected: boolean; unchanged?: boolean }>(
+      "tree:get",
+      { appId: appId.value, epoch: transport.sessionId },
+    );
     latency.value = transport.lastLatency;
     if (!result.detected) {
       await refreshApps(true);
@@ -156,6 +157,9 @@ export async function refreshTree(): Promise<void> {
       return;
     }
     if (result.appId && result.appId !== appId.value) appId.value = result.appId;
+    // The page compares a signature and answers with a stub when nothing moved,
+    // which skips the panel-side Map rebuild and the O(N×depth) visible pass.
+    if (result.unchanged) return;
     tree.value = result.nodes || [];
     const root = tree.value.find((node) => node.depth === 0);
     if (root) {
@@ -173,18 +177,35 @@ export async function refreshTree(): Promise<void> {
   }
 }
 
-export function scheduleTreeRefresh(delay = 500) {
-  if (treeTimer) window.clearTimeout(treeTimer);
+/**
+ * `throttle` keeps a pending refresh instead of restarting it — on a page that
+ * mutates continuously the debounced 600ms timer would never fire for the slower
+ * Overview cadence, because every DOM change pushed it back.
+ */
+export function scheduleTreeRefresh(delay = 500, throttle = false) {
+  if (treeTimer) {
+    if (throttle) return;
+    window.clearTimeout(treeTimer);
+  }
   treeTimer = window.setTimeout(() => {
     treeTimer = undefined;
-    if (autoRefresh.value && activeModule.value === "components") refreshTree();
+    if (!autoRefresh.value) return;
+    if (activeModule.value !== "components" && activeModule.value !== "overview") return;
+    refreshTree();
   }, delay);
 }
 
 export async function bootstrap(): Promise<void> {
-  await refreshApps();
-  if (appId.value) await refreshTree();
-  else watchForLateMount();
+  // `booting` stays up until the first tree attempt finishes, not just until the
+  // app list arrives: opening the panel used to flash "No components" for the
+  // whole build, which now runs on demand and can take a few hundred ms.
+  try {
+    await refreshApps();
+    if (appId.value) await refreshTree();
+    else watchForLateMount();
+  } finally {
+    booting.value = false;
+  }
 }
 
 let lateTimer: number | undefined;
@@ -502,9 +523,14 @@ export function initInspector(): () => void {
         return;
       }
       case "dom:changed": {
-        if (!apps.value.length) refreshApps(true);
-        else scheduleAppRefresh();
-        scheduleTreeRefresh(600);
+        // Same throttle whether or not an app is known: a busy page with no Vue on
+        // it used to run the whole RPC chain on every change, only to be told again
+        // that there is still nothing to inspect.
+        scheduleAppRefresh();
+        // Overview only needs its node count to stay roughly right, so it rides a
+        // slower throttle; the page answers an unchanged tree with a tiny stub.
+        if (activeModule.value === "overview") scheduleTreeRefresh(3000, true);
+        else scheduleTreeRefresh(600);
         return;
       }
       case "picker:result": {

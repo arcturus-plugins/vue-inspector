@@ -1,6 +1,8 @@
 <script setup lang="ts">
 import { ref } from "vue";
 import { Crosshair, Moon, RefreshCw, Settings, Sun } from "lucide-vue-next";
+import { motion } from "motion-v";
+import { springLayout, springSnap } from "@lib/motion";
 import AppSwitcher from "@components/app/AppSwitcher.vue";
 import ToolButton from "@components/app/ToolButton.vue";
 import Tip from "@ui/tip/Tip.vue";
@@ -10,6 +12,7 @@ import {
   apps,
   componentCount,
   connected,
+  currentApp,
   latency,
   loadRouter,
   loadStores,
@@ -27,14 +30,23 @@ import type { ModuleId } from "@composables/useInspector";
 
 const settingsOpen = ref(false);
 
-const modules: Array<{ id: ModuleId; label: string }> = [
+const allModules: Array<{ id: ModuleId; label: string }> = [
   { id: "overview", label: "Overview" },
   { id: "components", label: "Components" },
   { id: "pinia", label: "Pinia" },
   { id: "router", label: "Vue Router" },
 ];
 
+const modules = allModules;
+
+function moduleEnabled(id: ModuleId): boolean {
+  if (id === "pinia") return !!currentApp.value?.pinia;
+  if (id === "router") return !!currentApp.value?.router;
+  return true;
+}
+
 async function switchModule(id: ModuleId) {
+  if (!moduleEnabled(id)) return;
   activeModule.value = id;
   if (id === "components") await refreshTree();
   if (id === "pinia") await loadStores();
@@ -61,22 +73,30 @@ async function togglePicker() {
       </span>
       <span class="hidden h-4 w-px shrink-0 bg-outline-variant md:block" />
       <nav class="flex items-center gap-0.5 rounded border border-outline-variant bg-container p-0.5 text-[11px]" aria-label="Vue Inspector modules">
-        <button
+        <motion.button
           v-for="item in modules"
           :key="item.id"
           type="button"
+          :disabled="!moduleEnabled(item.id)"
+          :title="moduleEnabled(item.id) ? '' : 'Not installed on this application'"
           :class="
             cx(
-              'h-6 rounded-sm px-2 font-medium transition-colors duration-100',
-              activeModule === item.id
-                ? 'border border-outline-variant bg-surface text-on-surface'
-                : 'text-muted hover:text-on-surface',
+              'relative h-6 rounded-sm px-2 font-medium transition-colors duration-150 disabled:cursor-not-allowed disabled:opacity-40',
+              activeModule === item.id ? 'text-on-surface' : 'text-muted hover:text-on-surface',
             )
           "
+          :while-press="{ scale: 0.95 }"
+          :transition="springSnap"
           @click="switchModule(item.id)"
         >
-          {{ item.label }}
-        </button>
+          <motion.span
+            v-if="activeModule === item.id"
+            layout-id="vi-module-pill"
+            class="absolute inset-0 rounded-sm border border-outline-variant bg-surface shadow-[0_1px_2px_rgba(0,0,0,0.16)]"
+            :transition="springLayout"
+          />
+          <span class="relative z-10">{{ item.label }}</span>
+        </motion.button>
       </nav>
     </div>
 
@@ -109,8 +129,16 @@ async function togglePicker() {
       </Tip>
       <Tip :content="theme === 'dark' ? 'Switch to light theme' : 'Switch to dark theme'">
         <ToolButton title="Toggle theme" aria-label="Toggle theme" @click="toggleTheme">
-          <Sun v-if="theme === 'dark'" class="h-3.5 w-3.5" />
-          <Moon v-else class="h-3.5 w-3.5" />
+          <motion.span
+            :key="theme"
+            class="flex"
+            :initial="{ rotate: -70, scale: 0.6, opacity: 0 }"
+            :animate="{ rotate: 0, scale: 1, opacity: 1 }"
+            :transition="springSnap"
+          >
+            <Sun v-if="theme === 'dark'" class="h-3.5 w-3.5" />
+            <Moon v-else class="h-3.5 w-3.5" />
+          </motion.span>
         </ToolButton>
       </Tip>
       <Tip content="Settings">

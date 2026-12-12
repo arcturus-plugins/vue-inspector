@@ -88,6 +88,7 @@ async function go() {
 
     <main class="flex min-w-0 flex-1 flex-col overflow-y-auto bg-surface">
       <template v-if="routerInfo?.available">
+        <Reveal :index="0">
         <div class="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-outline-variant px-3 py-2">
           <div class="flex items-center gap-1.5">
             <span class="text-[10px] font-medium uppercase tracking-wider text-muted">Current route ($route)</span>
@@ -105,8 +106,10 @@ async function go() {
             <Button variant="primary" size="xs" @click="go">Navigate</Button>
           </div>
         </div>
+        </Reveal>
 
         <div class="p-3">
+          <Reveal :index="1">
           <div class="overflow-hidden rounded border border-outline-variant bg-surface">
             <div class="grid min-h-8 grid-cols-[110px_1fr] items-center gap-2 border-b border-outline-variant px-3 py-1.5">
               <span class="text-[11px] text-muted">fullPath</span>
@@ -129,7 +132,9 @@ async function go() {
               <span class="truncate font-mono text-[11px]">{{ current ? human(current.meta) : "—" }}</span>
             </div>
           </div>
+          </Reveal>
 
+          <Reveal :index="2">
           <div class="mt-4">
             <div class="mb-1.5 flex items-center justify-between">
               <span class="flex items-center gap-1.5 text-[10px] font-medium uppercase tracking-wider text-muted">
@@ -138,16 +143,19 @@ async function go() {
               <span class="font-mono text-[10px] text-muted num">{{ routeHistory.length }} entries</span>
             </div>
             <div v-if="routeHistory.length" class="divide-y divide-outline-variant rounded border border-outline-variant">
-              <div v-for="(entry, index) in routeHistory.slice(0, 12)" :key="`${entry.time}-${index}`" class="flex items-center gap-2 px-2 py-1 font-mono text-[10px]">
-                <span class="w-16 shrink-0 text-muted num">{{ formatTime(entry.time) }}</span>
-                <span class="w-14 shrink-0 text-muted">{{ entry.direction }}</span>
-                <span class="truncate text-syntax-string">{{ entry.path }}</span>
-              </div>
+              <Reveal v-for="(entry, index) in routeHistory.slice(0, 12)" :key="`${entry.time}-${index}`" :index="index">
+                <div class="flex items-center gap-2 px-2 py-1 font-mono text-[10px]">
+                  <span class="w-16 shrink-0 text-muted num">{{ formatTime(entry.time) }}</span>
+                  <span class="w-14 shrink-0 text-muted">{{ entry.direction }}</span>
+                  <span class="truncate text-syntax-string">{{ entry.path }}</span>
+                </div>
+              </Reveal>
             </div>
             <p v-else class="rounded border border-dashed border-outline-variant px-3 py-4 text-center text-[11px] text-muted">
               Navigations in the app are captured here.
             </p>
           </div>
+          </Reveal>
         </div>
       </template>
 

@@ -48,7 +48,10 @@ const componentChildren = computed<Record<string, unknown>>(() => (isComponent.v
 const container = computed(() => {
   if (isNode.value) return false;
   if (isComponent.value) return Object.keys(componentChildren.value).length > 0;
-  return ["object", "array"].includes(props.kind) && props.value !== null;
+  // A Ref wrapping `undefined` keeps kind "object" but serializes to undefined.
+  // Treat null/undefined as a leaf so Object.keys/.map never run on it.
+  if (props.value == null) return false;
+  return ["object", "array"].includes(props.kind);
 });
 
 const expanded = ref(props.defaultExpanded || (props.depth === 0 && props.kind !== "function" && tagged.value !== "Component" && tagged.value !== "Node"));
@@ -68,6 +71,7 @@ const fnSrc = computed(() => {
   return [lines[0], ...rest.map((line) => (line.trim() ? line.slice(cut) : ""))].join("\n");
 });
 const childCount = computed(() => {
+  if (props.value == null) return 0;
   if (props.kind === "array") return (props.value as unknown[]).length;
   if (props.kind === "object") return Object.keys(props.value as object).length;
   return 0;
@@ -93,6 +97,7 @@ const children = computed<Array<{ key: string; value: unknown; kind: ValueKind; 
       path: [...props.path, index],
     }));
   }
+  if (props.value == null) return [];
   const record = props.value as Record<string, unknown>;
   return Object.keys(record).map((key) => ({
     key,
@@ -273,7 +278,7 @@ function onKeydown(event: KeyboardEvent) {
           class="flex items-center gap-0.5 opacity-0 transition-opacity duration-100 group-hover:opacity-100"
         >
           <button
-            v-if="!isFunction"
+            v-if="!isFunction && editable"
             type="button"
             class="flex h-5 w-5 items-center justify-center rounded-sm text-muted hover:bg-container hover:text-on-surface"
             title="Edit as JSON"

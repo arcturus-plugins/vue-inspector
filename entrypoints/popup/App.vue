@@ -2,7 +2,8 @@
 import { onMounted, ref } from "vue";
 import { Toaster } from "vue-sonner";
 import { browser } from "wxt/browser";
-import { Loader2 } from "lucide-vue-next";
+import { ExternalLink, Loader2 } from "lucide-vue-next";
+import Button from "@ui/button/Button.vue";
 import { transport } from "@panel/transport";
 import { applyTheme, initTheme, theme } from "@composables/useInspector";
 import type { AppInfo } from "@lib/types";
@@ -12,6 +13,22 @@ const apps = ref<AppInfo[]>([]);
 const vue = ref({ detected: false, version: "", vue2: false });
 const page = ref({ url: "", title: "" });
 const version = browser.runtime.getManifest().version;
+
+/**
+ * Firefox has no `devtools.panels.create`, so its DevTools sidebar can never host
+ * the inspector — the panel is opened as its own window instead, pre-bound to the
+ * active tab. Chrome keeps using the DevTools tab; the button still works there.
+ */
+async function openInspector() {
+  try {
+    const [tab] = await browser.tabs.query({ active: true, currentWindow: true });
+    const url = `${browser.runtime.getURL("/panel.html")}${tab?.id ? `?tabId=${tab.id}` : ""}`;
+    await browser.windows.create({ url, type: "popup", width: 440, height: 780 });
+    window.close();
+  } catch {
+    /* window creation refused — leave the popup open */
+  }
+}
 
 async function load() {
   loading.value = true;
@@ -79,11 +96,15 @@ onMounted(async () => {
       </div>
 
       <div v-else class="rounded border border-outline-variant bg-surface-low px-2.5 py-2">
-        <p class="text-[11px] font-medium">{{ vue.vue2 ? "Vue 2 is not supported" : "No Vue 3 app detected" }}</p>
+        <p class="text-[11px] font-medium">No Vue app detected</p>
         <p class="mt-0.5 text-[10px] text-muted">Reload the page after installing the extension, then reopen the panel.</p>
       </div>
 
       <p class="truncate font-mono text-[9px] text-muted/70" :title="page.url">{{ page.url || "about:blank" }}</p>
+
+      <Button variant="primary" size="sm" class="mt-0.5 w-full justify-center" @click="openInspector">
+        <ExternalLink class="h-3.5 w-3.5" /> Open Inspector
+      </Button>
     </div>
 
     <Toaster position="bottom-center" :theme="theme" :duration="2000" :toast-options="{ style: { fontSize: '11px' } }" />

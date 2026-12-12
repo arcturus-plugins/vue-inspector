@@ -2,7 +2,7 @@
 import { computed } from "vue";
 import { AnimatePresence, motion } from "motion-v";
 import type { EmitRecord } from "@lib/types";
-import { fadeUp, stagger } from "@lib/motion";
+import { fadeUp } from "@lib/motion";
 import { formatTime, jsonStringify } from "@lib/utils";
 import { details, eventsForComponent, selectedUid } from "@composables/useInspector";
 
@@ -20,12 +20,11 @@ function argsPreview(record: EmitRecord): string {
     <div v-if="records.length" class="divide-y divide-outline-variant">
       <AnimatePresence :initial="false">
         <motion.div
-          v-for="(record, index) in records"
+          v-for="record in records"
           :key="record.id"
           :variants="fadeUp"
           initial="initial"
           animate="animate"
-          :transition="{ delay: stagger(index, 0, 0) }"
           class="flex items-start gap-3 px-3 py-1.5 hover:bg-surface-dim"
         >
           <span class="w-20 shrink-0 font-mono text-[10px] text-muted num">{{ formatTime(record.time) }}</span>

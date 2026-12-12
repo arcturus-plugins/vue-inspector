@@ -150,18 +150,19 @@ async function run(action: string) {
           empty-text="No getters"
           hint="Computed values are read-only"
           @commit="() => undefined"
-          @json="openJson"
         />
         <div v-else class="flex-1 overflow-y-auto">
-          <div v-for="action in storeDetails.actions" :key="action.name" class="flex items-center gap-2 border-b border-outline-variant px-3 py-1.5">
-            <span class="w-40 shrink-0 truncate font-mono text-[12px] text-on-surface">{{ action.name }}()</span>
-            <input
-              v-model="runArgs[action.name]"
-              placeholder="args JSON e.g. [1]"
-              class="h-6 min-w-0 flex-1 rounded-sm border border-outline-variant bg-surface px-1.5 font-mono text-[11px] outline-none focus:border-primary"
-            />
-            <Button variant="secondary" size="xs" @click="run(action.name)"><Play class="h-3 w-3" /> Run</Button>
-          </div>
+          <Reveal v-for="(action, index) in storeDetails.actions" :key="action.name" :index="index">
+            <div class="flex items-center gap-2 border-b border-outline-variant px-3 py-1.5">
+              <span class="w-40 shrink-0 truncate font-mono text-[12px] text-on-surface">{{ action.name }}()</span>
+              <input
+                v-model="runArgs[action.name]"
+                placeholder="args JSON e.g. [1]"
+                class="h-6 min-w-0 flex-1 rounded-sm border border-outline-variant bg-surface px-1.5 font-mono text-[11px] outline-none focus:border-primary"
+              />
+              <Button variant="secondary" size="xs" @click="run(action.name)"><Play class="h-3 w-3" /> Run</Button>
+            </div>
+          </Reveal>
           <div v-if="!storeDetails.actions.length" class="flex flex-col items-center justify-center gap-1 p-8 text-center">
             <p class="font-mono text-[12px] text-muted">No actions</p>
             <p class="text-[11px] text-muted/70">This store only holds state.</p>

@@ -1,6 +1,8 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from "vue";
-import { ChevronsDownUp, ChevronsUpDown, ChevronRight, Copy, Crosshair, Search, X } from "lucide-vue-next";
+import { ChevronsDownUp, ChevronsUpDown, ChevronRight, Copy, Crosshair, Loader2, Search, X } from "lucide-vue-next";
+import { motion } from "motion-v";
+import { springLayout, springSnap } from "@lib/motion";
 import { toast } from "vue-sonner";
 import {
   clearPreviewHighlight,
@@ -27,8 +29,12 @@ const listEl = ref<HTMLElement | null>(null);
 const scrollTop = ref(0);
 const viewport = ref(420);
 
-const byUid = computed(() => new Map(tree.value.map((node) => [node.uid, node])));
-
+/**
+ * One pass over the flat tree instead of walking each node's ancestor chain,
+ * which was O(N×depth) and ran again on every keystroke in the filter box.
+ * `tree` is pre-order (a parent always precedes its children), so a node is
+ * visible exactly when its parent was already emitted and is expanded.
+ */
 const visible = computed<TreeNode[]>(() => {
   const query = filter.value.trim().toLowerCase();
   if (query) {
@@ -37,21 +43,12 @@ const visible = computed<TreeNode[]>(() => {
     );
   }
   const out: TreeNode[] = [];
+  const shown = new Set<number>();
   for (const node of tree.value) {
     if (hideBuiltins.value && node.builtin) continue;
-    let current: TreeNode | undefined = node;
-    let guard = 0;
-    let hidden = false;
-    while (current && current.parent && guard++ < 200) {
-      const parent = byUid.value.get(current.parent);
-      if (!parent) break;
-      if (!expanded.has(parent.uid) || (hideBuiltins.value && parent.builtin)) {
-        hidden = true;
-        break;
-      }
-      current = parent;
-    }
-    if (!hidden) out.push(node);
+    if (node.parent && (!shown.has(node.parent) || !expanded.has(node.parent))) continue;
+    out.push(node);
+    shown.add(node.uid);
   }
   return out;
 });
@@ -237,6 +234,9 @@ function clearFilter() {
     >
       <div :style="{ height: `${totalHeight}px` }">
         <div :style="{ transform: `translateY(${startIndex * ROW_HEIGHT}px)` }">
+          <!-- Virtual rows stay plain: an entrance animation here fires on every
+               scroll step and, with stagger capped at index 10, delayed each newly
+               mounted row by a fixed 0.35s so fast scrolling showed blank rows. -->
           <div
             v-for="node in slice"
             :key="node.uid"
@@ -244,7 +244,7 @@ function clearFilter() {
             :aria-selected="node.uid === selectedUid"
             :class="
               cx(
-                'group flex h-[26px] items-center gap-1 pr-1.5 transition-colors duration-100',
+                'group relative flex h-[26px] items-center gap-1 pr-1.5 transition-colors duration-150',
                 node.uid === selectedUid ? 'bg-container-high text-on-surface' : 'text-muted hover:bg-surface-dim hover:text-on-surface',
               )
             "
@@ -255,6 +255,12 @@ function clearFilter() {
             @mouseleave="clearPreviewHighlight"
             @contextmenu="openMenu($event, node)"
           >
+            <motion.span
+              v-if="node.uid === selectedUid"
+              layout-id="vi-tree-accent"
+              class="pointer-events-none absolute left-0 top-0 h-[26px] w-[2px] rounded-r bg-primary"
+              :transition="springLayout"
+            />
             <button
               v-if="node.children"
               type="button"
@@ -262,7 +268,9 @@ function clearFilter() {
               :aria-expanded="expanded.has(node.uid)"
               @click.stop="toggleExpanded(node.uid)"
             >
-              <ChevronRight class="h-3 w-3 transition-transform duration-100" :class="expanded.has(node.uid) && 'rotate-90'" />
+              <motion.span class="flex" :animate="{ rotate: expanded.has(node.uid) ? 90 : 0 }" :transition="springSnap">
+                <ChevronRight class="h-3 w-3" />
+              </motion.span>
             </button>
             <span v-else class="h-4 w-4 shrink-0" />
 
@@ -286,9 +294,12 @@ function clearFilter() {
         </div>
       </div>
 
-      <div v-if="!visible.length" class="flex flex-col items-center justify-center gap-1 px-4 py-10 text-center">
-        <p class="font-mono text-[12px] text-muted">{{ treeLoading ? "Building tree…" : filter ? "No component matches" : "No components" }}</p>
-        <p v-if="filter" class="text-[11px] text-muted/70">Try a component name or file path.</p>
+      <div v-if="!visible.length" class="flex flex-col items-center justify-center gap-2 px-4 py-10 text-center">
+        <!-- Keep the spinner until the tree is actually on screen; "No components"
+             must never show while a build is still in flight. -->
+        <Loader2 v-if="treeLoading" class="h-4 w-4 animate-spin text-muted" />
+        <p class="font-mono text-[12px] text-muted">{{ treeLoading ? "Building component tree…" : filter ? "No component matches" : "No components" }}</p>
+        <p v-if="filter && !treeLoading" class="text-[11px] text-muted/70">Try a component name or file path.</p>
       </div>
     </div>
 
@@ -301,7 +312,7 @@ function clearFilter() {
   <Teleport to="body">
     <div
       v-if="menu"
-      class="fixed z-[120] w-44 overflow-hidden rounded border border-outline-variant bg-surface py-1 shadow-[0_10px_30px_rgba(0,0,0,0.3)]"
+      class="anim-menu-in fixed z-[120] w-44 overflow-hidden rounded border border-outline-variant bg-surface py-1 shadow-[0_10px_30px_rgba(0,0,0,0.3)]"
       :style="{ left: `${menu.x}px`, top: `${menu.y}px` }"
       @click.stop
     >

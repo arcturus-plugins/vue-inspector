@@ -1,9 +1,9 @@
 <script setup lang="ts">
-import { computed, ref } from "vue";
+import { computed, ref, watch } from "vue";
 import { Braces, Copy, Crosshair, Loader2, MousePointer2, RefreshCw } from "lucide-vue-next";
-import { AnimatePresence, motion } from "motion-v";
+import { motion } from "motion-v";
 import { toast } from "vue-sonner";
-import { tabSwitch } from "@lib/motion";
+import { springLayout } from "@lib/motion";
 import OverviewTab from "@components/inspector/OverviewTab.vue";
 import EventsTab from "@components/inspector/EventsTab.vue";
 import DomTab from "@components/inspector/DomTab.vue";
@@ -31,11 +31,17 @@ import { jsonStringify, shortFile } from "@lib/utils";
 type TabId = "overview" | "props" | "state" | "attrs" | "provide" | "events" | "dom";
 type JsonTarget = { kind: "value"; section: string; path: Array<string | number> } | { kind: "section"; section: string };
 
-const tab = ref<TabId>("state");
+const tab = ref<TabId>("overview");
 const jsonOpen = ref(false);
 const jsonTitle = ref("");
 const jsonValue = ref<unknown>(null);
 const jsonTarget = ref<JsonTarget | null>(null);
+
+// Selecting a different component opens its Overview (the first tab), matching
+// the official DevTools; a manual tab choice only sticks for the current component.
+watch(selectedUid, (uid) => {
+  if (uid) tab.value = "overview";
+});
 
 const tabs = computed(() => {
   const data = details.value;
@@ -122,7 +128,14 @@ async function togglePicker() {
     <template v-if="details">
       <header class="flex h-9 shrink-0 items-center justify-between gap-2 border-b border-outline-variant px-3">
         <div class="flex min-w-0 items-center gap-2">
-          <span class="truncate font-mono text-[13px] font-semibold text-on-surface">&lt;{{ details.name }}&gt;</span>
+          <motion.span
+            :key="details.uid"
+            class="truncate font-mono text-[13px] font-semibold text-on-surface"
+            :initial="{ opacity: 0, x: -6 }"
+            :animate="{ opacity: 1, x: 0 }"
+            :transition="{ duration: 0.22, ease: [0.16, 1, 0.3, 1] }"
+            >&lt;{{ details.name }}&gt;</motion.span
+          >
           <span class="shrink-0 rounded-sm border border-outline-variant bg-surface-low px-1 font-mono text-[10px] text-muted num">uid {{ details.uid }}</span>
           <span v-if="details.tag" class="hidden shrink-0 rounded-sm border border-outline-variant bg-surface-low px-1 font-mono text-[10px] text-muted sm:inline">&lt;{{ details.tag }}&gt;</span>
         </div>
@@ -141,18 +154,24 @@ async function togglePicker() {
       </header>
 
       <div class="flex h-8 shrink-0 items-center justify-between border-b border-outline-variant px-2">
-        <div class="flex h-full items-center gap-3 overflow-x-auto" role="tablist">
+        <div class="no-scrollbar flex h-full min-w-0 flex-1 items-center gap-3 overflow-x-auto overflow-y-hidden" role="tablist">
           <button
             v-for="item in tabs"
             :key="item.id"
             type="button"
             role="tab"
-            class="relative flex h-full shrink-0 items-center gap-1 border-b-2 px-0.5 text-[11px] transition-colors duration-100"
-            :class="tab === item.id ? 'border-primary font-medium text-on-surface' : 'border-transparent text-muted hover:text-on-surface'"
+            class="relative flex h-full shrink-0 items-center gap-1 whitespace-nowrap px-0.5 text-[11px] transition-colors duration-150"
+            :class="tab === item.id ? 'font-medium text-on-surface' : 'text-muted hover:text-on-surface'"
             @click="tab = item.id"
           >
             {{ item.label }}
             <span v-if="item.count !== null" class="font-mono text-[10px] text-muted num">{{ item.count }}</span>
+            <motion.span
+              v-if="tab === item.id"
+              layout-id="vi-tab-underline"
+              class="absolute inset-x-0 -bottom-px h-[2px] rounded-full bg-primary"
+              :transition="springLayout"
+            />
           </button>
         </div>
         <div class="flex shrink-0 items-center gap-1">
@@ -167,15 +186,7 @@ async function togglePicker() {
       </div>
 
       <template v-else>
-        <AnimatePresence mode="wait" :initial="false">
-          <motion.div
-            :key="tab"
-            :variants="tabSwitch"
-            initial="initial"
-            animate="animate"
-            exit="exit"
-            class="flex min-h-0 flex-1 flex-col"
-          >
+        <div :key="tab" class="anim-pop-in flex min-h-0 flex-1 flex-col">
             <OverviewTab v-if="tab === 'overview'" :details="details" />
             <ValueList
               v-else-if="tab === 'props'"
@@ -216,8 +227,7 @@ async function togglePicker() {
             />
             <EventsTab v-else-if="tab === 'events'" />
             <DomTab v-else-if="tab === 'dom'" :details="details" />
-          </motion.div>
-        </AnimatePresence>
+        </div>
       </template>
     </template>
 

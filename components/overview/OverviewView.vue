@@ -3,9 +3,9 @@ import { computed } from "vue";
 import { Activity, ArrowRight, Boxes, Cpu, Route, Zap } from "lucide-vue-next";
 import Button from "@ui/button/Button.vue";
 import Reveal from "@ui/motion/Reveal.vue";
-import { activeModule, apps, componentCount, latency, loadRouter, loadStores, page, refreshApps, refreshTree, tree, vue } from "@composables/useInspector";
+import { activeModule, apps, componentCount, currentApp, latency, loadRouter, loadStores, page, refreshApps, refreshTree, tree, vue } from "@composables/useInspector";
 
-const app = computed(() => apps.value[0] || null);
+const app = computed(() => currentApp.value);
 
 /** Only claim an API style when the sampled components actually showed one. */
 const apiLabel = computed(() => {
@@ -34,6 +34,8 @@ const plugins = computed(() => {
 });
 
 async function jump(module: "components" | "pinia" | "router") {
+  if (module === "pinia" && !app.value?.pinia) return;
+  if (module === "router" && !app.value?.router) return;
   activeModule.value = module;
   if (module === "components") await refreshTree();
   if (module === "pinia") await loadStores();
@@ -112,23 +114,37 @@ async function rescan() {
 
       <div class="grid gap-2 sm:grid-cols-3">
         <Reveal :index="0" class="flex">
-          <button class="flex w-full flex-col gap-1 rounded border border-outline-variant bg-surface-low p-2.5 text-left hover:border-primary/40" @click="jump('components')">
+          <button class="card-lift flex w-full flex-col gap-1 rounded border border-outline-variant bg-surface-low p-2.5 text-left hover:border-primary/40" @click="jump('components')">
             <Boxes class="h-4 w-4 text-muted" />
             <span class="text-[12px] font-medium">Component tree</span>
             <span class="text-[10px] text-muted">Props, state, provide/inject and emits.</span>
           </button>
         </Reveal>
         <Reveal :index="1" class="flex">
-          <button class="flex w-full flex-col gap-1 rounded border border-outline-variant bg-surface-low p-2.5 text-left hover:border-primary/40" @click="jump('pinia')">
+          <button
+            :disabled="!app?.pinia"
+            class="card-lift flex w-full flex-col gap-1 rounded border border-outline-variant bg-surface-low p-2.5 text-left hover:border-primary/40 disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:border-outline-variant"
+            @click="jump('pinia')"
+          >
             <Cpu class="h-4 w-4 text-muted" />
-            <span class="text-[12px] font-medium">Pinia stores</span>
+            <span class="flex items-center gap-1.5 text-[12px] font-medium">
+              Pinia stores
+              <span v-if="!app?.pinia" class="rounded-sm bg-container px-1 py-px font-mono text-[9px] font-normal text-muted">not installed</span>
+            </span>
             <span class="text-[10px] text-muted">Mutate state, inspect getters, run actions.</span>
           </button>
         </Reveal>
         <Reveal :index="2" class="flex">
-          <button class="flex w-full flex-col gap-1 rounded border border-outline-variant bg-surface-low p-2.5 text-left hover:border-primary/40" @click="jump('router')">
+          <button
+            :disabled="!app?.router"
+            class="card-lift flex w-full flex-col gap-1 rounded border border-outline-variant bg-surface-low p-2.5 text-left hover:border-primary/40 disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:border-outline-variant"
+            @click="jump('router')"
+          >
             <Route class="h-4 w-4 text-muted" />
-            <span class="text-[12px] font-medium">Vue Router</span>
+            <span class="flex items-center gap-1.5 text-[12px] font-medium">
+              Vue Router
+              <span v-if="!app?.router" class="rounded-sm bg-container px-1 py-px font-mono text-[9px] font-normal text-muted">not installed</span>
+            </span>
             <span class="text-[10px] text-muted">Routes, current route and navigation.</span>
           </button>
         </Reveal>

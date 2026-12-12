@@ -1,6 +1,6 @@
 # Vue Inspector
 
-一个面向 Vue 3 的浏览器 DevTools 扩展：组件树、运行时状态编辑、Provide/Inject、Pinia 与 Vue Router 全部收在一个面板里。技术栈为 **WXT + Vue 3 + Tailwind CSS v4 + reka-ui**，支持 Chrome / Edge（MV3）与 Firefox（126+）。
+一个面向 Vue 3 的浏览器 DevTools 扩展：组件树、运行时状态编辑、Provide/Inject、Pinia 与 Vue Router 全部收在一个面板里。技术栈为 **WXT + Vue 3 + Tailwind CSS v4 + reka-ui**，支持 Chrome / Edge（MV3）与 Firefox（128+）。
 
 ![组件树与状态编辑](docs/screenshots/components.png)
 

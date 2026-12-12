@@ -148,16 +148,22 @@ function anchorFor(uid: number): Element | null {
   return el;
 }
 
-function boxLabel(uid: number, el: Element): string {
+/**
+ * Name and size for the overlay label. Kept as two plain strings — the overlay
+ * builds the `<b>` / `.dim` nodes itself, because the component name comes from
+ * page code and must never be parsed as markup.
+ */
+function boxLabel(uid: number, el: Element): { name: string; meta: string } {
   const rect = el.getBoundingClientRect();
-  return `<b>&lt;${componentLabel(uid)}&gt;</b><span class="dim">${Math.round(rect.width)} × ${Math.round(rect.height)}</span>`;
+  return { name: componentLabel(uid), meta: `${Math.round(rect.width)} × ${Math.round(rect.height)}` };
 }
 
 function reveal(uid: number) {
   const el = elementOf(uid);
   if (!el) throw new Error("Element is not in the document");
   const anchor = anchorFor(uid) || el;
-  highlightElement(anchor, boxLabel(uid, anchor));
+  const label = boxLabel(uid, anchor);
+  highlightElement(anchor, label.name, label.meta);
   return { ok: true };
 }
 
@@ -291,7 +297,8 @@ const handlers: Record<string, (params: any) => unknown> = {
     const uid = Number(params?.uid);
     const anchor = anchorFor(uid);
     if (!anchor) return { ok: false };
-    showHighlight(anchor, boxLabel(uid, anchor));
+    const label = boxLabel(uid, anchor);
+    showHighlight(anchor, label.name, label.meta);
     return { ok: true };
   },
 

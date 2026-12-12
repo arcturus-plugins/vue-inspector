@@ -133,14 +133,20 @@ function ensureOverlay(): OverlayParts {
   label.className = "label";
   const tip = document.createElement("div");
   tip.className = "tip";
-  tip.innerHTML = 'Click a component to inspect it <span>·</span> <span>Esc to cancel</span>';
+  // Built as nodes, not markup: this script runs in the page's own world and
+  // assigning innerHTML here is exactly what extension reviewers flag.
+  const separator = document.createElement("span");
+  separator.textContent = "·";
+  const cancelHint = document.createElement("span");
+  cancelHint.textContent = "Esc to cancel";
+  tip.append("Click a component to inspect it ", separator, " ", cancelHint);
   shadow.append(style, box, label, tip);
   document.documentElement.appendChild(root);
   overlay = { root, shadow, box, label, tip };
   return overlay;
 }
 
-export function showBox(el: Element, text: string, pinned = false) {
+export function showBox(el: Element, name: string, meta: string, pinned = false) {
   const parts = ensureOverlay();
   boxVersion += 1;
   const rect = el.getBoundingClientRect();
@@ -151,7 +157,14 @@ export function showBox(el: Element, text: string, pinned = false) {
   parts.box.style.height = `${Math.max(rect.height, 1)}px`;
   parts.box.classList.toggle("pinned", pinned);
   parts.label.style.display = "block";
-  parts.label.innerHTML = text;
+  // `name` is component data from the page, so it is written as text into the
+  // styled nodes instead of being concatenated into an HTML string.
+  const strong = document.createElement("b");
+  strong.textContent = `<${name}>`;
+  const dim = document.createElement("span");
+  dim.className = "dim";
+  dim.textContent = meta;
+  parts.label.replaceChildren(strong, dim);
   const labelTop = Math.max(
     4,
     Math.min(window.innerHeight - 24, rect.top > 24 ? rect.top - 20 : rect.bottom + 2),
@@ -168,8 +181,8 @@ export function hideBox() {
 }
 
 /** Draws the inspect box without scrolling the page (used for tree hover). */
-export function showHighlight(el: Element, label: string, duration = 3000) {
-  showBox(el, label);
+export function showHighlight(el: Element, name: string, meta: string, duration = 3000) {
+  showBox(el, name, meta);
   const version = boxVersion;
   window.setTimeout(() => {
     if (version === boxVersion) hideBox();
@@ -185,16 +198,16 @@ export function showTip(visible: boolean) {
   parts.tip.style.display = visible ? "flex" : "none";
 }
 
-export function highlightElement(el: Element | null, label: string, duration = 1800) {
+export function highlightElement(el: Element | null, name: string, meta: string, duration = 1800) {
   if (!el) return;
   el.scrollIntoView({ block: "center", inline: "nearest", behavior: "smooth" });
-  showBox(el, label, true);
+  showBox(el, name, meta, true);
   const rect = el.getBoundingClientRect();
   const viewportTop = rect.top < 0 || rect.bottom > window.innerHeight;
   if (viewportTop) {
     window.setTimeout(() => {
       const next = el.getBoundingClientRect();
-      showBox(el, label, true);
+      showBox(el, name, meta, true);
       overlay && (overlay.box.style.top = `${Math.max(next.top, 4)}px`);
     }, 220);
   }
@@ -308,10 +321,7 @@ export function startPicker(options: PickerOptions) {
     const el = options.elementOf?.(hit.uid) || target;
     const rect = el.getBoundingClientRect();
     current = { ...hit, el };
-    showBox(
-      el,
-      `<b>&lt;${hit.name}&gt;</b><span class="dim">${Math.round(rect.width)} × ${Math.round(rect.height)}</span>`,
-    );
+    showBox(el, hit.name, `${Math.round(rect.width)} × ${Math.round(rect.height)}`);
     options.onHover?.(hit);
     return current;
   };

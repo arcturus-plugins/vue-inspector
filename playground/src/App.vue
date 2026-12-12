@@ -20,7 +20,7 @@ provide("cardDensity", cardDensity);
 <style>
 body {
   margin: 0;
-  font-family: Inter, system-ui, sans-serif;
+  font-family: "JetBrains Mono", monospace;
   background: #fafafa;
   color: #18181b;
 }
